@@ -158,7 +158,9 @@ func GridLoaderMemoryBounds(g GridGeometry, dtype string, opts GridPrefetchOptio
 	}
 	encoded := pixels * int64(g.Channels+g.TargetChannels) * width
 	if g.TargetChannels > 0 {
-		encoded += (pixels + 7) / 8
+		// Geometry is shared across splits; reserve the per-target layout even
+		// when a particular shard stores a single shared plane.
+		encoded += gridMaskBytes(pixels, g.TargetChannels)
 	}
 	encoded += int64(g.VectorDim) * 4
 	scratch = int64(opts.Workers) * encoded

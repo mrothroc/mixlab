@@ -15,6 +15,7 @@ type gridRecordRef struct {
 type GridDataset struct {
 	Geometry     GridGeometry
 	DType        string
+	format       string
 	paths        []string
 	records      []gridRecordRef
 	current      *GridShard
@@ -50,16 +51,16 @@ func OpenGridDataset(manifestPath, split string) (*GridDataset, error) {
 	if len(paths) != s.Shards {
 		return nil, fmt.Errorf("grid split shard count mismatch")
 	}
-	d := &GridDataset{Geometry: *m.Grid, DType: m.FeatureDType, paths: paths, currentIndex: -1}
+	d := &GridDataset{Geometry: *m.Grid, DType: m.FeatureDType, format: m.ShardFormat, paths: paths, currentIndex: -1}
 	seen := map[string]bool{}
 	for n, path := range paths {
 		shard, err := OpenGridShard(path)
 		if err != nil {
 			return nil, fmt.Errorf("grid shard %s: %w", path, err)
 		}
-		if shard.Geometry != *m.Grid || shard.DType != m.FeatureDType {
+		if err := d.checkShard(shard); err != nil {
 			_ = shard.Close()
-			return nil, fmt.Errorf("grid shard/manifest geometry or dtype mismatch")
+			return nil, err
 		}
 		for j, id := range shard.IDs {
 			if seen[id] {
@@ -132,8 +133,8 @@ func (d *GridDataset) ReadBatch(indices []int, batchSize int) (GridBatch, error)
 			d.currentIndex = r.shard
 		}
 		xN, yN := p*g.Channels, p*g.TargetChannels
-		if d.current.Geometry != g || d.current.DType != d.DType {
-			return GridBatch{}, fmt.Errorf("grid shard/manifest geometry or dtype mismatch")
+		if err := d.checkShard(d.current); err != nil {
+			return GridBatch{}, err
 		}
 		if err := d.current.ReadNHWCWithVectors(r.index, b.Inputs[row*xN:(row+1)*xN], b.Targets[row*yN:(row+1)*yN], b.LossMask[row*yN:(row+1)*yN], b.Vectors[row*g.VectorDim:(row+1)*g.VectorDim]); err != nil {
 			return GridBatch{}, fmt.Errorf("grid record %q: %w", r.id, err)

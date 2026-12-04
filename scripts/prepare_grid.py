@@ -9,17 +9,40 @@ import tempfile
 
 import numpy as np
 
+GRID_MASK_MAGIC = 20261204
+GRID_MASK_VERSION = 3
+GRID_MASK_FORMAT = f"mixlab_grid_shard_v{GRID_MASK_VERSION}"
+GRID_MASK_HEADER_WORD = 10
+MASK_LAYOUTS = {"shared": 1, "per_target": "target_channels"}
+
+
+def _mask_channels(mask, n, ct, h, w):
+    allowed = {ct if planes == "target_channels" else planes for planes in MASK_LAYOUTS.values()}
+    if mask.ndim != 4 or mask.shape[0] != n or mask.shape[1] not in allowed or mask.shape[2:] != (h, w):
+        raise ValueError("grid masks require shared [N,1,H,W] or per-target [N,Ct,H,W] shape")
+    return mask.shape[1]
+
+
+def _needs_target_masks(source, splits):
+    # Inspect only mmap headers. Keep one artifact version even with mixed layouts.
+    for entry in splits.values():
+        if isinstance(entry, dict) and "masks" in entry:
+            mask = np.load(source.parent / entry["masks"], mmap_mode="r", allow_pickle=False)
+            if mask.ndim == 4 and mask.shape[1] > 1:
+                return True
+    return False
+
 
 def _strict_keys(value, allowed, scope):
     if not isinstance(value, dict) or set(value) - set(allowed):
         raise ValueError(f"{scope}: invalid/unknown fields")
 
 
-def _validate_record_size(c, h, w, ct, dtype, vector_dim=0):
+def _validate_record_size(c, h, w, ct, dtype, vector_dim=0, mask_channels=None):
     elements = h * w * (c + ct)
     size = elements * (4 if dtype == "float32" else 2)
     if ct > 0:
-        size += (h * w + 7) // 8
+        size += ((h * w + 7) // 8) * (1 if mask_channels is None else mask_channels)
     size += vector_dim * 4
     if elements > 2**31 - 1 or not 0 <= vector_dim <= 2**31 - 1 or size > 512 << 20:
         raise ValueError("grid dimensions overflow")
@@ -49,6 +72,7 @@ def prepare_grid(source, output):
     provenance = {"groups": {}}
     created = []
     try:
+        target_masks = _needs_target_masks(source, splits)
         for split, ent in splits.items():
             if not re.fullmatch(r"[a-z][a-z0-9_]*", split):
                 raise ValueError("invalid grid split name")
@@ -76,16 +100,17 @@ def prepare_grid(source, output):
             if (y is None) != (mask is None):
                 raise ValueError("targets and masks must be supplied together")
             ct = 0 if y is None else y.shape[1] if y.ndim == 4 else 0
-            if y is not None and (ct <= 0 or y.shape != (n, ct, h, w) or mask.shape != (n, 1, h, w)
+            if y is not None and (ct <= 0 or y.shape != (n, ct, h, w)
                                   or y.dtype not in (np.float32, np.float16)):
                 raise ValueError("grid targets/masks shape or dtype mismatch")
+            mask_channels = 0 if mask is None else _mask_channels(mask, n, ct, h, w)
             current = dict(channels=c, height=h, width=w, target_channels=ct)
             if vector_dim:
                 current["vector_dim"] = vector_dim
             if geometry is not None and current != geometry:
                 raise ValueError("grid split geometry mismatch")
             geometry = current
-            _validate_record_size(c, h, w, ct, dtype, vector_dim)
+            _validate_record_size(c, h, w, ct, dtype, vector_dim, mask_channels)
             if "normalization" in spec:
                 norm = spec["normalization"]
                 _strict_keys(norm, ("fit_split", "input_offset", "input_scale", "target_offset", "target_scale"), "normalization")
@@ -113,6 +138,9 @@ def prepare_grid(source, output):
                 if len(meta) > 16 << 20:
                     raise ValueError("grid ID metadata exceeds limit")
                 header = [20260930, 2 if vector_dim else 1, 1 if dtype == "float32" else 2, c, h, w, ct, end-start, len(meta), vector_dim] + [0]*246
+                if target_masks:
+                    header[0], header[1] = GRID_MASK_MAGIC, GRID_MASK_VERSION
+                    header[GRID_MASK_HEADER_WORD] = mask_channels
                 path = output / f"{split}_{files:0{shard_digits}d}.grid"
                 fd, temporary = tempfile.mkstemp(dir=output, prefix=".grid-")
                 try:
@@ -132,7 +160,8 @@ def prepare_grid(source, output):
                                 m = mask[j].reshape(-1)
                                 if not ((m == 0) | (m == 1)).all():
                                     raise ValueError("grid masks must contain only 0 and 1")
-                                f.write(np.packbits(m.astype(np.uint8), bitorder="little").tobytes())
+                                planes = m.astype(np.uint8).reshape(mask_channels, h*w)
+                                f.write(np.packbits(planes, axis=1, bitorder="little").tobytes())
                             if vectors is not None:
                                 if not np.isfinite(vectors[j]).all():
                                     raise ValueError(f"nonfinite grid vector at record {ids[j]!r} ({split}[{j}])")
@@ -148,6 +177,8 @@ def prepare_grid(source, output):
         manifest["grid"] = geometry
         if geometry.get("vector_dim", 0):
             manifest["shard_format"] = "mixlab_grid_shard_v2"
+        if target_masks:
+            manifest["shard_format"] = GRID_MASK_FORMAT
         if provenance["groups"] or "normalization" in provenance or "vectors" in provenance:
             manifest["grid_provenance"] = provenance
         path = output / "mixlab.dataset.json"

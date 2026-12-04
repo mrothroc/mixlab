@@ -99,8 +99,8 @@ func (r *GridBatchReader) ReadInto(indices []int, b *GridBatch) error {
 				}
 				w.index = ref.shard
 			}
-			if errs[row] == nil && (w.shard.Geometry != g || w.shard.DType != d.DType) {
-				errs[row] = fmt.Errorf("grid shard/manifest geometry or dtype mismatch")
+			if errs[row] == nil {
+				errs[row] = d.checkShard(w.shard)
 			}
 			if errs[row] == nil {
 				errs[row] = w.shard.ReadNHWCWithVectors(ref.index, b.Inputs[row*xN:(row+1)*xN], b.Targets[row*yN:(row+1)*yN], b.LossMask[row*yN:(row+1)*yN], b.Vectors[row*g.VectorDim:(row+1)*g.VectorDim])
