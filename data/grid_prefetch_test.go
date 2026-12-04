@@ -21,7 +21,10 @@ func gridReaderFixture(t testing.TB, dtype int) *GridDataset {
 
 func gridReaderFixtureGeometry(t testing.TB, dtype int, g GridGeometry, perShard int) *GridDataset {
 	t.Helper()
-	d := &GridDataset{Geometry: g, DType: "float32", currentIndex: -1}
+	d := &GridDataset{Geometry: g, DType: "float32", format: GridShardFormat, currentIndex: -1}
+	if g.VectorDim > 0 {
+		d.format = GridShardVectorFormat
+	}
 	if dtype == 2 {
 		d.DType = "float16"
 	}

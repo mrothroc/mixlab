@@ -258,9 +258,12 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		}
 		p.DeclareInput("grid_targets", TensorFloat32, outputShape)
 		p.DeclareInput("grid_loss_mask", TensorFloat32, outputShape)
-		p.Sub("predictions", "grid_targets", "grid_error")
-		p.Square("grid_error", "grid_square")
-		p.Mul("grid_square", "grid_loss_mask", "grid_masked_square")
+		// Masks are binary. Remove ignored finite operands before subtraction
+		// and squaring so neither operation can overflow on masked fill values.
+		p.Mul("predictions", "grid_loss_mask", "grid_masked_predictions")
+		p.Mul("grid_targets", "grid_loss_mask", "grid_masked_targets")
+		p.Sub("grid_masked_predictions", "grid_masked_targets", "grid_masked_error")
+		p.Square("grid_masked_error", "grid_masked_square")
 		p.Reshape("grid_masked_square", []int{count}, "grid_errors_flat")
 		p.Reshape("grid_loss_mask", []int{count}, "grid_mask_flat")
 		p.MeanAxis("grid_errors_flat", 0, "grid_error_mean")
