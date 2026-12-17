@@ -1,8 +1,10 @@
 # Cluster Trust Foundation
 
-Internal development checkpoint, not an enrollment service or a public cluster
-API. No remote listener, CLI command, or trainer import is introduced here.
-Do not use this checkpoint as a complete TLS authenticator.
+Start with [cluster setup](../docs/cluster-initialization.md) and
+[enrollment](../docs/cluster-enrollment.md) for operator procedures.
+For implementation, distinguish [principal verification](authenticate.go)
+from [transport authentication](../internal/clusterapp/principal_tls.go)
+and from the operation an application permits.
 
 ## Boundaries
 
@@ -10,18 +12,17 @@ Do not use this checkpoint as a complete TLS authenticator.
 leases, membership, artifact transfers, or enrollment requests. Those contexts
 own their schemas, expected audience/context, and durable acceptance journals.
 Certificate issuance is confined to `trust/internal/certificates`; an approved
-enrollment transition must precede issuance when enrollment is implemented.
+enrollment transition must precede issuance of an enrolled principal.
 
-This checkpoint supports root, certificate issuer, snapshot signer, long-lived
-authority/controller/coordinator/node profiles, and short-lived DDP workers.
-Nodes require signed X25519 registration; workers require critical exact
-workload bindings in a critical Subject Alternative Name (SAN) extension.
-Protected signing stores are in [`securekeys`](../securekeys/README.md), and
-snapshot persistence is in [`localstate`](localstate/README.md). Fingerprint word
-phrases and HPKE encryption are implemented. TLS adapters, enrollment, renewal,
-and the node's credential-use broker remain pending checkpoints. The internal
-[provisioned enrollment core](enrollment/README.md) now owns one-use
-approval/issuance and recovery; no enrollment endpoint is exposed yet.
+Use [bootstrap](bootstrap/README.md) for local initialization,
+[enrollment and renewal](enrollment/README.md) for principal issuance,
+and [workload issuance](workload/README.md) for DDP and DiLoCo attempts.
+Signing handles belong to [securekeys](../securekeys/README.md). Distinguish
+[authority publication](authority/snapshots.go) from the [installed principal's
+trust view](principal/README.md) and the [standalone snapshot adapter](localstate/README.md).
+Node transport credentials are distinct from application credential envelopes.
+The [managed agent](../docs/cluster-agent.md) does not accept extra application
+credentials just because the envelope primitives exist.
 
 ## Bound Identities And Envelopes
 
@@ -43,8 +44,10 @@ A node cannot reuse its signing public
 key as its envelope public key. DDP bindings include cluster, role, principal,
 participant, run, job, attempt, audience, issue/expiry, group, generation,
 membership hash, member and rank. `VerifyWorkload` requires the complete expected
-binding from trusted admission state. Certificates last at most one hour and
-issuance cannot exceed the owning workflow's job-plus-cleanup deadline.
+binding from trusted admission state. The learner profile must not carry DDP
+group fields. [Workload issuance](internal/certificates/bindings.go) enforces
+both the admitted job-plus-cleanup deadline and a policy ceiling. The ceiling
+is not permission to extend a job.
 
 `SealCredentialEnvelope` requires a currently eligible enrolled node and a
 controller signer. It signs the HPKE payload and exact metadata. The NodeJob
@@ -54,7 +57,7 @@ it rechecks fresh trust, revocations, expiry, recipient key and signature before
 reserving replay state or decrypting. The opaque credential kind is not an
 authorization rule and trust never parses the secret.
 
-The node's future credential-use broker must supply a **durable, atomic**
+The [node replay journal](../nodecredentials/README.md) provides the durable
 `EnvelopeReplayGuard`. Reservation happens before decryption and failure rejects
 use. A crash after reservation requires owning-workflow reconciliation; it does
 not permit blind replay. This library does not implement a durable application
@@ -71,10 +74,9 @@ is implicitly created by these cryptographic ports.
 - Certificates have one URI identity (plus a binding URI for node/worker), no subject/display identity, explicit
   usages, bounded lifetimes, and a required immediate issuer. Root and issuer
   keys cannot sign application proofs. Snapshot-signing keys cannot serve as
-  principal keys. Key separation must also be enforced by future provisioning.
-- Policy lifetimes: root 3650 days, issuer/snapshot signer 365 days, principal
-  30 days, workload one hour, snapshot/envelope 15 minutes. Long-lived certificates allow five minutes of issue-time
-  clock skew; workload bindings use exact issue/expiry times and expiry is
+  principal keys. Provisioning must preserve key separation.
+- See [certificate profiles](internal/certificates/profile.go) for lifetime and
+  skew policy. Workload bindings use exact issue/expiry times and expiry is
   exclusive. Children cannot outlive parents. All `now`
   arguments come from the composition's trusted clock, never request fields.
 - The root signs authority endpoints. A distinct root-certified key signs
@@ -82,7 +84,8 @@ is implicitly created by these cryptographic ports.
 - An accepted snapshot is immutable. `Advance` requires a newer generation,
   retains revocation tombstones, forbids compromise downgrade and backdated
   new tombstones, and permits recovery from an expired view using a fresh signed
-  view. The localstate adapter persists generation and signed bytes atomically.
+  view. [Principal refresh](principal/state.go) persists the verified snapshot
+  without renewing the certificate or replacing the local identity.
 - Principal signing has a closed role/purpose matrix. Callers must supply the
   exact expected digest, purpose, context, and audience when verifying. A valid
   signature is not authorization to execute its application payload.
@@ -120,4 +123,4 @@ does not verify it.
 confusion, tampering, immutable views, strict decoding, snapshot rollback,
 revocation, and historical acceptance. `go test -race ./trust/...` exercises the
 same rules with the race detector. The cluster composition boundary tests keep
-trust out of the trainer and constrain this checkpoint to runtime cryptography.
+trust out of the trainer.

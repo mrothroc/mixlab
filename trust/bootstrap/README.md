@@ -12,5 +12,5 @@ against the exact expected credential record and protected signing handle.
 
 Journal failure tests exercise every bootstrap commit before/after publication.
 Missing previously-started key material fails closed. Recovery verifies expired
-initial snapshots as history, never as fresh operational authorization. Serving
-and renewal remain separate work; this is not the full enrollment state machine.
+initial snapshots as history, never as fresh operational authorization.
+[Enrollment and renewal](../enrollment/README.md) are separate from bootstrap.

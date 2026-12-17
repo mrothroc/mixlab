@@ -1,11 +1,9 @@
 # Enrollment And Renewal Core
 
-Internal R1.1 implementation, not an exposed enrollment server. The cluster CLI
-currently exposes local initialization only. Provisioned, trusted-LAN and
-verified approval rules, live TLS channel binding, protected enrollee publication,
-and same-key renewal are implemented internally. Operational enrollment commands
-and approval presentation are not yet available. Do not expose this package
-through an unauthenticated generic RPC dispatcher.
+The [cluster CLI](../../docs/cluster-enrollment.md) uses the
+[enrollment service](../../internal/clusterapp/enrollment_serve.go) to compose
+the transport and local approval UI with this policy. Never expose the
+administrator's decision port through a generic RPC dispatcher.
 
 ## Ownership
 
@@ -41,14 +39,16 @@ accidentally issuing unbound worker credentials.
    verifies the chain, exact requested keys/identity, signed approval/receipt
    cross-binding and current snapshot under the original pin. The `enrollee`
    package validates the result, installs it beside locally generated keys, and
-   promotes that complete context to an absent final directory. Protected-file
-   helpers write/read/delete exact provisioning files; CLI wiring remains pending.
+   promotes that complete context to an absent final directory. See the
+   [provisioned workflow](../../docs/cluster-enrollment.md#provisioned) for
+   delivery and cleanup of the invitation and any source-side copy.
 
 ## Interactive Policies
 
-`OpenWindow` is administrator-local. Trusted-LAN windows require an exact
-interface, bounded private/link-local/loopback CIDRs, a positive approval limit,
-and node-only purposes. Verified windows require both client and local operator
+`OpenWindow` is administrator-local. [Trusted LAN](../../docs/cluster-enrollment.md#trusted-lan)
+restricts node enrollment by the interface owning the local destination
+address, the source CIDR and a positive approval limit. It does not prove
+the physical ingress interface. Verified windows require both client and local operator
 confirmation of the exact request digest; optional interface/CIDR restrictions
 are additional constraints, not an auto-approval policy.
 

@@ -15,9 +15,9 @@ Every request checks managed TLS identity/current revocation, the coordinator's
 signed grant, exact coordinator audience, committed run, participant/worker,
 current assignment, operation, artifact identity and expiry. Read grants name
 the current assigned global model/outer state or evaluator model. Private state
-is never remotely readable. The agent-to-child attempt fence and local request
-authorization are later managed-learner integration responsibilities, not a
-permission inferred from these bytes or their digest.
+is never remotely readable through this gateway. [Node execution](../../internal/clusterapp/node_learner_execution.go)
+and the [local relay](../../internal/clusterapp/node_learner_runtime_unix.go)
+bind the child session separately. A digest is not permission to read.
 
 The durable ledger records verified proof acceptance and reserves a bounded
 logical use before I/O. Different idempotency IDs consume separate uses; exact
@@ -28,9 +28,9 @@ rejected IDs cannot create unbounded lock files. Exact concurrent retries are
 serialized and reauthorized after waiting. Reads and writes reverify bytes.
 
 This does not provide per-byte billing: a permitted logical retry may retransmit
-the whole artifact. A future service must own issuance/rate limits, retained
-grant cleanup, allocation supervision and aggregate disk quotas. No listener
-is started implicitly by this package.
+the whole artifact. Do not infer aggregate disk quotas or rate limits from a
+logical use count. The [service](../../internal/clusterapp/diloco_coordinator.go)
+supplies the listener, grant store and ledger.
 
 The opt-in `TestArtifactLAN` harness in `trust/integration` uses synthetic data,
 disposable test trust, and explicit listener/bundle paths. It reports transfer

@@ -46,5 +46,6 @@ are internal building blocks. Local node-job preparation now records an
 initialized marker before key creation, and terminal cleanup retains the lease
 until credential destruction succeeds. Missing initialized state is an error,
 not permission to regenerate a key. Retained signing handles reject use once
-destruction begins. The public agent, relay lifecycle and managed-launch workflow
-must still compose these ports before managed launch is ready.
+destruction begins. The [node workload adapter](../internal/clusterapp/node_workload.go)
+connects these ports to job preparation and cleanup. This does not enable an
+application credential broker.

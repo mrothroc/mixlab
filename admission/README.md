@@ -26,5 +26,5 @@ Do not implement this port as a read followed by an unrelated delete.
 
 This package does not issue credentials, mutate leases, supervise children,
 select local paths, or make optimizer decisions. Its ports connect those owners.
-The managed learner dispatcher, authenticated learner request service and CLI
-composition are subsequent work; this package alone does not enable DiLoCo.
+For the path from submission to the managed learner, see the
+[cluster ownership map](../internal/clusterapp/README.md).

@@ -18,9 +18,11 @@ snapshots, not hardware-backed protection against an administrator restoring an
 old disk backup. R1.1 assumes trusted, administrator-controlled hosts. Restoring
 backups, changing roots, and key rotation need explicit owning-context policy.
 
-The adapter stores no private keys and owns no job/run/artifact acceptance
-journal. Enrollment services, startup composition, revocation distribution, and
-renewal scheduling still need to wire it into their lifecycles.
+This standalone adapter stores no private keys and owns no job, run or artifact
+acceptance journal. For managed services, trace [authority publication](../authority/snapshots.go)
+and [installed principal refresh](../principal/state.go) in their own stores.
+See the [renewal client](../../internal/clusterapp/renewal_client.go) for the
+difference between advancing trust and replacing a certificate.
 
 ## Bound Identities
 

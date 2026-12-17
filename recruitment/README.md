@@ -14,5 +14,6 @@ but every address must independently satisfy freshness and resource checks.
 At commit, the first still-live address in deterministic endpoint order wins.
 
 Selection is an observation, not a reservation. Prepare must recheck executable,
-dataset, resources and the exclusive lease. Durable all-or-abort recruitment and
-the public managed-submit workflow remain separate integration work.
+dataset, resources and the exclusive lease. Follow the
+[submission path](../internal/clusterapp/README.md#trace-a-submission) for
+the handoff from selection to admission.

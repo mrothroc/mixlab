@@ -2,10 +2,10 @@
 
 DiLoCo uses a fixed cohort of single-process Metal learners and a durable
 coordinator service. It does not use an MLX collective group or job-time SSH.
-This is an experimental workflow, not a claim of two-host service acceptance,
-exact recovery on every failure, or LAN speedup. Use a build that exposes
-`mixlab-cluster coordinator init -help` and `submit diloco -help`;
-availability in source does not mean a signed release has been published.
+Use this experimental workflow to run local training between synchronized
+rounds. Do not assume a LAN speedup or automatic replacement of a lost node.
+Check [recovery limits](#state-retention-and-recovery) before a long run.
+For implementation details, see the [cluster ownership map](../internal/clusterapp/README.md).
 
 Start with [cluster setup](cluster-quickstart.md), [enrollment](cluster-enrollment.md),
 and [node hosting](cluster-agent.md). Enroll and approve both executables, register

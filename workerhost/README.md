@@ -1,9 +1,8 @@
 # Local Worker Hosting Foundation
 
-This is an internal R1.1 checkpoint, not a managed cluster service. The public
-`mixlab-cluster` executable exposes experimental trust setup/enrollment, not
-managed worker launch. Node authorization and transport integration are separate
-contexts; this package does not expose a remote job endpoint.
+The [node agent](../docs/cluster-agent.md) uses this package to supervise an
+approved local child. [Node management](../nodeagent/README.md) owns leases
+and job authorization. Hosting does not expose a remote job endpoint.
 
 The administrator-owned build registry constructs `Supervisor` with an absolute
 installed executable and its approved SHA256. Its `LaunchPlan` contains only a
@@ -33,18 +32,16 @@ hosting schema. A transport error fails the attempt; authoritative application
 errors are returned in typed replies so an unavailable receipt is not mistaken
 for a broken connection.
 
-This is a Supervisor integration port, not yet a complete DiLoCo launch service.
-The durable guardian, node-service composition, validation catalog and public
-submission flow still require the next integration phase. The DDP lifecycle and
-existing guardian behavior described below continue to apply to DDP launches.
+The [node runtime](../internal/clusterapp/node_learner_runtime_unix.go) composes
+the relay. See [managed DiLoCo](../docs/cluster-diloco.md) for submission.
 
-The current local assignment is deliberately separate from a future signed node
-manifest: its dataset selector has already been resolved to a local shard glob
-by the agent. A remote controller must never populate `local_train_pattern`.
-The assignment binds exact config bytes, program/dataset content digests,
-executable digest, ordered membership, local member/rank, job and attempt.
-Only fresh same-host IPv4-loopback ring attempts are supported. An encrypted,
-agent-owned transport plan is required before adding cross-host execution.
+## DDP Assignments
+
+The [local assignment](../workerjob/assignment.go) is distinct from the
+signed node manifest. The agent resolves the dataset selector to local shards;
+a remote controller must never populate `local_train_pattern`. The worker
+uses loopback ring addresses even across hosts. The [agent relay](../internal/clusterapp/node_relay.go)
+owns the encrypted inter-host connections.
 
 ## Lifecycle
 
@@ -78,10 +75,9 @@ a no-child terminal outcome. Approved workers must not detach descendants into
 another process group. This is not hostile-process containment; stronger
 descendant containment remains outside the trusted-worker contract.
 
-`Run` owns a single child, not a cohort. Its eventual node/coordinator caller
-must cancel the whole fixed world when any participant fails. No auto-restart
-is performed. Artifact/checkpoint publication, process-level recovery and an
-idle-progress watchdog are not implemented in this foundation. Startup time,
+`Run` owns a single child, not a cohort. It never restarts a child on its own.
+DDP failure invalidates the fixed world. [DiLoCo recovery](../docs/cluster-diloco.md#state-retention-and-recovery)
+requires a separately authorized attempt on the original allocation. Startup time,
 total runtime, shutdown grace, log bytes and IPC frame/message/byte budgets are
 enforced separately from the monitored resource budgets below.
 

@@ -52,10 +52,10 @@ remain stable across reconnects. There is no collective group in the child.
 without exposing a training-engine mutation port. It records the exact result
 beside the completed journal before submission. Coordinator decision/receipt
 publication is atomic, and evaluation retries return only the identical result.
-The current managed CLI intentionally rejects evaluation without a configured
-validation dataset. Service-side dataset selection, designated-evaluator wiring,
-submission/status UX and end-to-end multi-host operation are separate integration
-work; this foundation does not advertise a completed public DiLoCo service.
+The [submission client](../cmd/mixlab-cluster/submit_diloco_unix.go) binds
+the designated learner and validation dataset. The coordinator waits for
+that learner's result rather than evaluating on the service host. See
+[submission and status](../docs/cluster-diloco.md#submit-and-observe).
 
 ## Verification
 

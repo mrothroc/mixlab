@@ -31,5 +31,5 @@ partition and numerical RNG identity remain unchanged.
 These are application boundaries, not remotely callable process primitives.
 `ConfirmLearnerStopped` is exclusively a local hosting outcome port. HTTP may
 not synthesize child-death evidence or select a local executable or dataset path.
-The learner runtime/relay dispatcher must be composed separately before agents
-advertise and accept the learner manifest over the public job API.
+The [node runtime](../internal/clusterapp/node_learner_runtime_unix.go)
+connects the local learner dispatcher to the authenticated remote client.

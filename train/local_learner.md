@@ -1,10 +1,10 @@
 # Local Learner Engine
 
-`NewLocalLearnerSession` is an internal integration foundation for a fixed-cohort
-DiLoCo learner. It is not a launch mode: public DiLoCo submission remains
-disabled until coordinator-service integration is complete. The internal
-managed-worker entry point now composes the durable [learner](../learner/README.md)
-through an authenticated local dispatcher, outside this numerical package.
+`NewLocalLearnerSession` is the numerical engine for a fixed-cohort DiLoCo
+learner, not a launch mode. [Managed submission](../docs/cluster-diloco.md)
+runs through the cluster service. The [worker entry point](../cmd/mixlab/managed_learner.go)
+composes the durable [learner](../learner/README.md) and local dispatcher
+outside this numerical package.
 
 The session takes validated causal/AdamW config, a local immutable dataset,
 immutable learner identity, and the complete initial global model. It creates
