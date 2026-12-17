@@ -1,8 +1,9 @@
 # Durable Coordinator Adapters
 
-These adapters implement the round model's ports. They do not install a service,
-recruit learners, issue credentials, or enable the DiLoCo CLI. Admission and
-managed learner integration remain separate application work.
+These adapters implement the [round model's](../README.md) persistence and
+artifact ports. The [installed coordinator](../../internal/clusterapp/diloco_coordinator.go)
+wires them to the service. Opening a repository does not start maintenance,
+recruit learners or issue credentials.
 
 ## Publication
 

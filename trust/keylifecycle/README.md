@@ -43,8 +43,8 @@ or overwriting them. A node directory cannot be reopened as a CA owner.
    creation. A later explicit `Create` uses a new ID and generation.
 
 CA slots reject ordinary rotation with `ErrRekeyRequired`. Root, issuer or
-snapshot-signer loss/compromise needs the explicit cluster rekey workflow,
-including new pins and reenrollment; that workflow is not yet implemented.
+snapshot-signer loss/compromise requires the [cluster rekey procedure](../../docs/cluster-rekey.md),
+including new pins and reenrollment. Ordinary rotation cannot replace that trust domain.
 
 The protected `key-lifecycle.lock` serializes cooperating processes across
 filesystem and Keychain side effects. Never unlink/replace it while the context

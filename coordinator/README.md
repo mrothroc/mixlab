@@ -1,17 +1,18 @@
 # Fixed-Cohort Round Model
 
 This package is an application model over repository, artifact, allocation,
-clock, and evaluator ports. It does not install a service or enable DiLoCo
-training. The pure model tests use in-memory adapters. The [local adapters](local/README.md)
+clock, and evaluator ports. The pure model tests use in-memory adapters.
+The [local adapters](local/README.md)
 add durable state and F32 artifacts, and the [artifact gateway](artifactapi/README.md)
-adds scoped authenticated transfers. Service/admission/managed-learner wiring
-remains separate integration work.
+adds scoped authenticated transfers. The [installed coordinator](../internal/clusterapp/diloco_coordinator.go)
+wires these ports into the [managed service](../docs/cluster-diloco.md).
 
 Learner admission now has a separate [durable saga](../admission/README.md).
 `FenceAdmission` competes atomically with stage/commit and preserves a winning
 commit. `ADMISSION_ABORTED` is a permanent no-training tombstone. The
 [allocation keeper](nodeleases/README.md) renews original node leases after
-handoff; its service scheduler remains part of later composition.
+handoff. [Service maintenance](../internal/clusterapp/diloco_models.go) drives
+renewal and cleanup independently of the submitting terminal.
 
 `BindAttempt` persists node-authorized, same-allocation recovery separately from
 semantic round assignments. Recovery adapters verify current trust, the node's

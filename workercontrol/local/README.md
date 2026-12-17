@@ -1,8 +1,9 @@
 # Protected Local Worker Transport
 
-Internal R1.1 foundation, not a public managed-training entrypoint. The existing
-trainer does not yet use this adapter and `mixlab-cluster` remains a scaffold.
-No remote service or listener starts implicitly.
+This transport connects a [supervisor](../../workerhost/README.md) to its
+local child. For example, the [managed learner](../../cmd/mixlab/managed_learner.go)
+uses the dispatcher without receiving the agent's remote credentials.
+It is not a remote endpoint or a public training entry point.
 
 ## Ownership And Lifecycle
 

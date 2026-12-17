@@ -21,6 +21,7 @@ Use this page to choose the shortest path for the task at hand. The root
 | Run cluster services without open terminals, upgrade, or diagnose unavailable nodes (experimental) | [Background services](cluster-services.md) | [Signed macOS distribution](macos-distribution.md) |
 | Manage cluster roles over non-interactive SSH without a GUI session (experimental; an alternative to GUI-approved services that needs an administrator network allowlist) | [Administrator-allowlisted headless setup](cluster-headless.md) | [Network evidence and limits](cluster-network-evidence.md), [hosting support matrix](feature-matrix.md#managed-cluster-hosting) |
 | Configure a durable coordinator and submit a fixed-cohort DiLoCo run (experimental) | [Managed DiLoCo](cluster-diloco.md) | [Background services](cluster-services.md) and [config contract](config-reference.md#diloco-contract-preview) |
+| Trace a managed submission or recovery in code | [Cluster ownership map](../internal/clusterapp/README.md) | [Learner replay](../learner/README.md) and [round commits](../coordinator/README.md) |
 | Evaluate or score checkpoints | [Count and eval CLI](cli-eval.md) | [Feature matrix](feature-matrix.md) |
 | Generate causal or diffusion samples | [Generation CLI](cli-generate.md) | [Grammar constraints](grammar-constrained-generation.md) |
 | Export to Hugging Face | [HF export workflow](hf-export.md) | [HF support matrix](hf-export-support-matrix.md) |
