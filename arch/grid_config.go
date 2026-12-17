@@ -8,9 +8,11 @@ import (
 
 const ObjectiveDenseRegression = "dense_regression"
 const InputAdapterGrid = "grid"
+const GridWeightedBCE = "weighted_bce_logits"
 
 // DenseRegressionSpec selects a spatial graph output and reporting units.
 type DenseRegressionSpec struct {
+	Loss           string   `json:"loss,omitempty"`
 	Output         string   `json:"output"`
 	TargetChannels int      `json:"target_channels"`
 	MetricScale    *float64 `json:"metric_scale,omitempty"`
@@ -62,7 +64,7 @@ func validateGridConfig(cfg *ArchConfig, source string) (*ArchConfig, error) {
 	if err := rejectGridExtras(*cfg, map[string]bool{"Name": true, "InputAdapter": true, "DenseRegression": true, "Blocks": true, "Training": true}, "config"); err != nil {
 		return nil, err
 	}
-	if err := rejectGridExtras(*cfg.InputAdapter, map[string]bool{"Kind": true, "Channels": true, "Height": true, "Width": true, "VectorDim": true, "VectorPoints": true}, "input_adapter"); err != nil {
+	if err := rejectGridExtras(*cfg.InputAdapter, map[string]bool{"Kind": true, "Channels": true, "Height": true, "Width": true, "VectorDim": true, "VectorPoints": true, "PairedGrid": true}, "input_adapter"); err != nil {
 		return nil, err
 	}
 	i := cfg.InputAdapter

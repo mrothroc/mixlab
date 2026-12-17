@@ -96,17 +96,15 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 	if err := i.VectorPoints.Validate(i.VectorDim); err != nil {
 		return nil, nil, err
 	}
-	inputShape := []int{cfg.Training.BatchSize, i.Height, i.Width, i.Channels}
-	if _, err := gridSize(inputShape); err != nil {
+	shapes := gridInputShapes(cfg)
+	if err := validateGridLoss(cfg, shapes); err != nil {
 		return nil, nil, err
 	}
-	shapes := map[string][]int{"x": inputShape}
-	bindings := map[string]string{}
+	bindings := map[string]string{"x": "grid"}
+	if i.PairedGrid != nil {
+		bindings["z"] = "grid_paired"
+	}
 	if i.VectorDim > 0 {
-		if _, err := gridSize([]int{cfg.Training.BatchSize, i.VectorDim}); err != nil {
-			return nil, nil, err
-		}
-		shapes["v"] = []int{cfg.Training.BatchSize, i.VectorDim}
 		bindings["v"] = "grid_vectors"
 	}
 	metas := make([]WeightMeta, len(spec.Weights))
@@ -143,6 +141,11 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		}
 		if _, err = gridSize(s); err != nil {
 			return nil, nil, err
+		}
+		if i.PairedGrid != nil {
+			if err := validatePairedGridOp(op, spec.Weights); err != nil {
+				return nil, nil, fmt.Errorf("grid op %d: %w", n, err)
+			}
 		}
 		shapes[op.Output] = s
 		if isPolarOp(op.Op) {
@@ -196,13 +199,21 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		activation = activation || name == op.Output
 	}
 	outputShape := []int{cfg.Training.BatchSize, i.Height, i.Width, cfg.DenseRegression.TargetChannels}
+	if i.PairedGrid != nil && len(shapes[name]) == 4 {
+		outputShape[1], outputShape[2] = shapes[name][1], shapes[name][2]
+	} else if i.PairedGrid != nil {
+		return nil, nil, fmt.Errorf("paired grid output %q must be rank-4 NHWC", name)
+	}
 	if !ok || !activation || !reflect.DeepEqual(shapes[name], outputShape) {
 		return nil, nil, fmt.Errorf("dense_regression.output=%q must name a graph activation with shape %v (got %v)", cfg.DenseRegression.Output, outputShape, shapes[name])
 	}
 	p := NewProgram(len(metas))
-	p.DeclareInput("grid", TensorFloat32, inputShape)
+	p.DeclareInput(bindings["x"], TensorFloat32, shapes["x"])
+	if i.PairedGrid != nil {
+		p.DeclareInput(bindings["z"], TensorFloat32, shapes["z"])
+	}
 	if i.VectorDim > 0 {
-		p.DeclareInput("grid_vectors", TensorFloat32, shapes["v"])
+		p.DeclareInput(bindings["v"], TensorFloat32, shapes["v"])
 	}
 	if _, err := emitCustomBlockIRWithBindings(p, resolved, "grid", 0, 1, 1, cfg.Training.BatchSize, 1, 0, bindings, shapes); err != nil {
 		return nil, nil, err
@@ -236,6 +247,9 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		}
 	}
 	p.Ops = ops
+	if i.PairedGrid != nil && (!needed["grid"] || !needed["grid_paired"]) {
+		return nil, nil, fmt.Errorf("paired grid output must depend on both x and z")
+	}
 	if !needed["grid_vectors"] {
 		for n, input := range p.Inputs {
 			if input.Name == "grid_vectors" {
@@ -251,7 +265,9 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		return nil, nil, err
 	}
 	p.DeclareOutput("predictions", TensorFloat32, outputShape)
-	if supervised {
+	if supervised && cfg.DenseRegression.Loss == GridWeightedBCE {
+		emitGridWeightedBCE(p, outputShape)
+	} else if supervised {
 		count, err := gridSize(outputShape)
 		if err != nil {
 			return nil, nil, err
@@ -272,7 +288,7 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		p.Div("grid_error_mean", "grid_denominator", "loss")
 		p.DeclareOutput("loss", TensorFloat32, []int{1})
 	}
-	if err := attachGridContract(p, cfg, metas, shapes, needed, prefix, selected); err != nil {
+	if err := attachGridContract(p, cfg, metas, shapes, bindings, needed, prefix, selected); err != nil {
 		return nil, nil, err
 	}
 	return p, metas, nil

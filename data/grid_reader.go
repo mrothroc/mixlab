@@ -11,17 +11,26 @@ func NewGridBatch(g GridGeometry, batchSize int) (GridBatch, error) {
 	if err := g.Validate(); err != nil {
 		return GridBatch{}, err
 	}
-	p := int64(g.Height) * int64(g.Width)
-	n := p*int64(g.Channels+2*g.TargetChannels) + int64(g.VectorDim)
-	if batchSize <= 0 || n <= 0 || int64(batchSize) > mathMaxGridBatchElements/n {
+	p := g.payload()
+	if batchSize <= 0 || int64(batchSize) > mathMaxGridBatchElements/p.elements() {
 		return GridBatch{}, fmt.Errorf("grid batch exceeds element limit or invalid batch size")
 	}
-	return GridBatch{BatchSize: batchSize, Geometry: g,
-		Vectors:  make([]float32, batchSize*g.VectorDim),
-		Inputs:   make([]float32, batchSize*int(p)*g.Channels),
-		Targets:  make([]float32, batchSize*int(p)*g.TargetChannels),
-		LossMask: make([]float32, batchSize*int(p)*g.TargetChannels),
-		IDs:      make([]string, batchSize)}, nil
+	alloc := func(n int) []float32 { return make([]float32, batchSize*n) }
+	return GridBatch{BatchSize: batchSize, Geometry: g, IDs: make([]string, batchSize),
+		Inputs: alloc(p.x), PairedInputs: alloc(p.z), Targets: alloc(p.y), LossMask: alloc(p.mask), LossWeights: alloc(p.weights), Vectors: alloc(p.v)}, nil
+}
+
+func (b *GridBatch) validStorage() bool {
+	p, n := b.Geometry.payload(), b.BatchSize
+	return int64(n) <= mathMaxGridBatchElements/p.elements() &&
+		len(b.Inputs) == n*p.x && len(b.PairedInputs) == n*p.z && len(b.Targets) == n*p.y &&
+		len(b.LossMask) == n*p.mask && len(b.LossWeights) == n*p.weights && len(b.Vectors) == n*p.v && len(b.IDs) == n
+}
+
+func (s *GridShard) readRow(index, row int, b *GridBatch) error {
+	p := b.Geometry.payload()
+	at := func(v []float32, n int) []float32 { return v[row*n : (row+1)*n] }
+	return s.readRecord(index, at(b.Inputs, p.x), at(b.PairedInputs, p.z), at(b.Targets, p.y), at(b.LossMask, p.mask), at(b.LossWeights, p.weights), at(b.Vectors, p.v))
 }
 
 type gridReadWorker struct {
@@ -63,9 +72,7 @@ func (r *GridBatchReader) ReadInto(indices []int, b *GridBatch) error {
 	if b == nil || b.Geometry != d.Geometry || b.BatchSize <= 0 || len(indices) == 0 || len(indices) > b.BatchSize {
 		return fmt.Errorf("invalid grid batch")
 	}
-	g := d.Geometry
-	xN, yN := g.Height*g.Width*g.Channels, g.Height*g.Width*g.TargetChannels
-	if len(b.Inputs) != b.BatchSize*xN || len(b.Targets) != b.BatchSize*yN || len(b.LossMask) != b.BatchSize*yN || len(b.IDs) != b.BatchSize || len(b.Vectors) != b.BatchSize*g.VectorDim {
+	if !b.validStorage() {
 		return fmt.Errorf("invalid grid batch buffers")
 	}
 	rows := make([]int, len(indices))
@@ -78,6 +85,8 @@ func (r *GridBatchReader) ReadInto(indices []int, b *GridBatch) error {
 	// Group disk accesses by shard without changing their destination row order.
 	sort.SliceStable(rows, func(i, j int) bool { return d.records[indices[rows[i]]].shard < d.records[indices[rows[j]]].shard })
 	clear(b.Inputs)
+	clear(b.PairedInputs)
+	clear(b.LossWeights)
 	clear(b.Targets)
 	clear(b.LossMask)
 	clear(b.IDs)
@@ -103,7 +112,7 @@ func (r *GridBatchReader) ReadInto(indices []int, b *GridBatch) error {
 				errs[row] = d.checkShard(w.shard)
 			}
 			if errs[row] == nil {
-				errs[row] = w.shard.ReadNHWCWithVectors(ref.index, b.Inputs[row*xN:(row+1)*xN], b.Targets[row*yN:(row+1)*yN], b.LossMask[row*yN:(row+1)*yN], b.Vectors[row*g.VectorDim:(row+1)*g.VectorDim])
+				errs[row] = w.shard.readRow(ref.index, row, b)
 			}
 			if errs[row] != nil {
 				errs[row] = fmt.Errorf("grid record %q: %w", ref.id, errs[row])

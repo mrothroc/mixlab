@@ -42,6 +42,9 @@ func NewGridPrefetch(d *GridDataset, sampler *GridSampler, opts GridPrefetchOpti
 	if d == nil || sampler == nil || opts.Depth < 0 || opts.Depth > 64 || opts.Steps < 0 {
 		return nil, fmt.Errorf("invalid grid prefetch options")
 	}
+	if d.Geometry.Paired() && opts.Dihedral {
+		return nil, fmt.Errorf("paired grids do not support dihedral augmentation")
+	}
 	if err := opts.VectorPoints.Validate(d.Geometry.VectorDim); err != nil {
 		return nil, err
 	}
@@ -151,19 +154,17 @@ func (p *GridPrefetch) Close() error {
 // Index/ID metadata and OS page cache are not part of the payload bound.
 func GridLoaderMemoryBounds(g GridGeometry, dtype string, opts GridPrefetchOptions) (decoded, scratch int64) {
 	pixels := int64(g.Height) * int64(g.Width)
-	decoded = int64(opts.Depth+1) * int64(opts.BatchSize) * (pixels*int64(g.Channels+2*g.TargetChannels) + int64(g.VectorDim)) * 4
-	width := int64(4)
+	decoded = int64(opts.Depth+1) * int64(opts.BatchSize) * g.payload().elements() * 4
+	width := 4
 	if dtype == "float16" {
 		width = 2
 	}
-	encoded := pixels * int64(g.Channels+g.TargetChannels) * width
-	if g.TargetChannels > 0 {
-		// Geometry is shared across splits; reserve the per-target layout even
-		// when a particular shard stores a single shared plane.
-		encoded += gridMaskBytes(pixels, g.TargetChannels)
+	// Legacy splits can use either shared or per-target bit planes.
+	planes := g.TargetChannels
+	if g.Paired() {
+		planes = 0
 	}
-	encoded += int64(g.VectorDim) * 4
-	scratch = int64(opts.Workers) * encoded
+	scratch = int64(opts.Workers) * g.encodedSize(width, planes)
 	if opts.Dihedral {
 		scratch += pixels * int64(max(g.Channels, g.TargetChannels)) * 4
 	}

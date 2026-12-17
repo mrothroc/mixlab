@@ -7,7 +7,7 @@ import (
 	"github.com/mrothroc/mixlab/data"
 )
 
-func newTrainingGridPrefetch(cfg *ArchConfig, ds *data.GridDataset, consumed *data.GridSampler, startStep, steps int) (*data.GridPrefetch, error) {
+func replayGridSampler(cfg *ArchConfig, ds *data.GridDataset, consumed *data.GridSampler, startStep int) (*data.GridSampler, error) {
 	producer, err := data.NewGridSampler(ds.Len(), cfg.Training.Seed)
 	if err != nil {
 		return nil, err
@@ -16,6 +16,14 @@ func newTrainingGridPrefetch(cfg *ArchConfig, ds *data.GridDataset, consumed *da
 		if err = producer.Restore(consumed.Snapshot(), startStep, cfg.Training.BatchSize); err != nil {
 			return nil, err
 		}
+	}
+	return producer, nil
+}
+
+func newTrainingGridPrefetch(cfg *ArchConfig, ds *data.GridDataset, consumed *data.GridSampler, startStep, steps int) (*data.GridPrefetch, error) {
+	producer, err := replayGridSampler(cfg, ds, consumed, startStep)
+	if err != nil {
+		return nil, err
 	}
 	s := cfg.Training.GridLoader
 	opts := data.GridPrefetchOptions{BatchSize: cfg.Training.BatchSize, Depth: s.EffectivePrefetchBatches(),

@@ -15,6 +15,13 @@ No token dimensions are required. Custom weights accept optional typed `init`
 policies. See [Dense Grid Regression](dense-grid.md) for the complete field,
 operator, prepare, loss, validation and prediction contracts.
 
+`dense_regression.loss` defaults to `masked_mse` for single grids. For
+[paired binary grids](paired-grids.md), set it to `weighted_bce_logits`
+and add `input_adapter.paired_grid` with positive integer `channels`,
+`height` and `width` for input `z`. Requires one target channel, both
+image inputs, and no vectors, D4 augmentation or `metric_scale`. The
+selected activation determines the response size.
+
 ## Fixed-World Distributed Training
 
 Optional `training.distributed` (`distributed`) enables fixed-world DDP under

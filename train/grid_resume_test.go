@@ -16,9 +16,9 @@ func TestGridResumeStateValidation(t *testing.T) {
 		if _, _, _, err := s.Next(2); err != nil {
 			t.Fatal(err)
 		}
-		return resumeManifest{GlobalStep: 1, Grid: snapshotGridRun(s, shapes, .5, TrainResult{HasValLoss: true, LastValLoss: .3, FirstLoss: 1, LastLoss: 1}, 2, false)}
+		return resumeManifest{GlobalStep: 1, Grid: snapshotGridRun(s, shapes, .5, TrainResult{HasValLoss: true, LastValLoss: .3, FirstLoss: 1, LastLoss: 1}, 2, false, false)}
 	}
-	for _, kind := range []string{"valid", "missing", "version", "trainable", "cadence", "cursor", "order", "metric", "incomplete"} {
+	for _, kind := range []string{"valid", "missing", "version", "trainable", "cadence", "cursor", "order", "metric", "incomplete", "wrong_metric", "both_metrics"} {
 		t.Run(kind, func(t *testing.T) {
 			state := makeState()
 			switch kind {
@@ -38,10 +38,12 @@ func TestGridResumeStateValidation(t *testing.T) {
 				state.Grid.FirstLoss = math.NaN()
 			case "incomplete":
 				state.Grid.BestRMSE = nil
+			case "both_metrics":
+				state.Grid.BestWeightedBCE = state.Grid.BestRMSE
 			}
 			s, _ := data.NewGridSampler(3, 42)
 			var result TrainResult
-			best, _, err := restoreGridRunState(state, s, shapes, 2, 2, &result)
+			best, _, err := restoreGridRunState(state, s, shapes, 2, 2, kind == "wrong_metric", &result)
 			if (err == nil) != (kind == "valid") {
 				t.Fatal(err)
 			}

@@ -139,9 +139,13 @@ func RunPredictGrid(opts PredictGridOptions) error {
 		File string `json:"file"`
 	}
 	index := []record{}
-	g := cfg.InputAdapter
-	ct := cfg.DenseRegression.TargetChannels
-	p := g.Height * g.Width
+	g, err := modelGridGeometry(cfg)
+	if err != nil {
+		return err
+	}
+	h, w := g.ResponseSize()
+	ct := g.TargetChannels
+	p := h * w
 	err = visitGridPredictions(cfg, opts.SafetensorsLoad, ds, func(b data.GridBatch, values []float32) error {
 		if len(values) != b.BatchSize*p*ct {
 			return fmt.Errorf("grid output size mismatch")
@@ -154,7 +158,7 @@ func RunPredictGrid(opts PredictGridOptions) error {
 				}
 			}
 			name := fmt.Sprintf("%08d.npy", len(index))
-			if err := writeGridNPY(filepath.Join(tmp, name), []int{ct, g.Height, g.Width}, chw); err != nil {
+			if err := writeGridNPY(filepath.Join(tmp, name), []int{ct, h, w}, chw); err != nil {
 				return err
 			}
 			index = append(index, record{b.IDs[row], name})

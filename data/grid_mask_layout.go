@@ -13,6 +13,8 @@ func gridShardFormat(version int) string {
 		return GridShardVectorFormat
 	case 3:
 		return GridShardTargetMaskFormat
+	case 4:
+		return GridShardPairFormat
 	default:
 		return ""
 	}
@@ -26,6 +28,8 @@ func gridShardHeaderSupported(magic, version int) bool {
 		return version == 1 || version == 2
 	case GridShardTargetMaskMagic:
 		return version == 3
+	case GridShardPairMagic:
+		return version == 4
 	default:
 		return false
 	}

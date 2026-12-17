@@ -83,6 +83,7 @@ supported block features.
 `-mode export-torch-state -config model.json -safetensors-load weights.st
 -export-map map.json -export-dir new-package` exports a native grid model to
 PyTorch-layout safetensors. It requires no GPU and does not execute Python.
+[Paired grids](paired-grids.md) support native prediction only.
 Unlike `export-hf`, it does not export a model implementation. See
 [dense grid export](dense-grid.md#pytorch-state-export) for the map schema,
 explicit model loader and batch inference. The output directory must be new.

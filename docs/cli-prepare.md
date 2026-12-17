@@ -18,7 +18,8 @@ Text preparation requires `numpy` and `tokenizers`;
 FASTA, continuous-array, codebook-array, and grid preparation require `numpy`.
 
 `-input-format grid` accepts a JSON manifest of aligned NCHW `.npy` arrays
-and explicit splits. Optional `-config` validates the grid geometry. See
+and explicit splits. [Paired grids](paired-grids.md) also accept explicitly
+declared NHWC arrays. Optional `-config` validates the grid geometry. See
 [Dense grid regression](dense-grid.md) for the complete manifest contract.
 
 ```bash

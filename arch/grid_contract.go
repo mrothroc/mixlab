@@ -4,7 +4,7 @@ import "fmt"
 
 // attachGridContract consumes the shape/reachability analysis already performed
 // by buildGridGraph. It never calls another builder or reinterprets op shapes.
-func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes map[string][]int, needed map[string]bool, prefix, selected string) error {
+func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes map[string][]int, bindings map[string]string, needed map[string]bool, prefix, selected string) error {
 	b := baseBlockContract(cfg.Blocks[0], ContractContext{})
 	b.Kind = "dense_grid"
 	for i := range metas {
@@ -20,6 +20,12 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 			r.Tensor = contractTensor(r.Tensor.DType, r.Tensor.Shape, "batch", "height", "width", "channel")
 		}
 		switch r.Binding {
+		case "grid_paired":
+			r.Meaning = "paired_input_grid_nhwc"
+		case "grid_loss_weights":
+			r.Meaning = "nonnegative_spatial_weights"
+		case "grid_record_count":
+			r.Meaning = "real_records_excluding_padding"
 		case "grid_loss_mask":
 			r.Meaning = "target_loss_selection_not_input_validity_or_adaptation"
 		case "grid_targets":
@@ -31,11 +37,17 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 			r.Tensor = contractTensor(r.Tensor.DType, r.Tensor.Shape, "batch", "feature")
 		case "predictions":
 			r.Meaning = "selected_output_grid_nhwc"
+			if cfg.DenseRegression.Loss == GridWeightedBCE {
+				r.Meaning = "binary_logits_nhwc"
+			}
 		}
 	}
 	// Preserve axis provenance through explicit transposes, including detached
 	// activations; element-count equality cannot establish layout compatibility.
 	axes := map[string][]string{"x": {"batch", "height", "width", "channel"}}
+	if cfg.InputAdapter.PairedGrid != nil {
+		axes["z"] = axes["x"]
+	}
 	if cfg.InputAdapter.VectorDim > 0 {
 		axes["v"] = []string{"batch", "feature"}
 	}
@@ -76,24 +88,15 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 			continue
 		}
 		pc.Representations = append(pc.Representations, ContractRepresentation{ID: "internal:" + out, Binding: out, Direction: "internal", Meaning: "graph_activation", Tensor: contractTensor(TensorFloat32, shapes[op.Output], names...)})
-		if op.Op == "stop_gradient" {
-			in := prefix + op.Inputs[0]
-			if op.Inputs[0] == "x" {
-				in = "grid"
-			} else if op.Inputs[0] == "v" && cfg.InputAdapter.VectorDim > 0 {
-				in = "grid_vectors"
+		if isPolarOp(op.Op) {
+			pc.DetachedEdges = append(pc.DetachedEdges, ContractEdge{bindings["v"], out})
+		}
+		if op.Op == "stop_gradient" || op.Op == "cartesian_to_polar" {
+			in, bound := bindings[op.Inputs[0]]
+			if !bound {
+				in = prefix + op.Inputs[0]
 			}
 			pc.DetachedEdges = append(pc.DetachedEdges, ContractEdge{in, out})
-		}
-		if isPolarOp(op.Op) {
-			pc.DetachedEdges = append(pc.DetachedEdges, ContractEdge{"grid_vectors", out})
-			if op.Op == "cartesian_to_polar" {
-				in := prefix + op.Inputs[0]
-				if op.Inputs[0] == "x" {
-					in = "grid"
-				}
-				pc.DetachedEdges = append(pc.DetachedEdges, ContractEdge{in, out})
-			}
 		}
 	}
 	// Record the exact detached operations and output selection so validation

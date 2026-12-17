@@ -1,0 +1,26 @@
+{
+  "name": "grid_paired_tiny",
+  "input_adapter": {
+    "kind": "grid", "channels": 1, "height": 4, "width": 5,
+    "paired_grid": {"channels": 1, "height": 2, "width": 3}
+  },
+  "dense_regression": {
+    "output": "net.logits", "target_channels": 1, "loss": "weighted_bce_logits"
+  },
+  "blocks": [{
+    "type": "custom", "name": "net",
+    "weights": [
+      {"name": "kernel", "shape": ["1", "1", "1", "2"], "init": {"kind": "zero"}}
+    ],
+    "ops": [
+      {"op": "slice", "inputs": ["x"], "output": "rows", "params": {"start": 1, "end": 3, "step": 1, "axis": 1}},
+      {"op": "slice", "inputs": ["rows"], "output": "crop", "params": {"start": 1, "end": 4, "step": 1, "axis": 2}},
+      {"op": "concat", "inputs": ["crop", "z"], "output": "pair", "params": {"axis": 3}},
+      {"op": "conv2d", "inputs": ["pair", "kernel"], "output": "logits", "params": {"kernel": 1}}
+    ]
+  }],
+  "training": {
+    "objective": "dense_regression", "batch_size": 2, "steps": 24, "seed": 42,
+    "warmup_steps": 0, "hold_steps": 0, "lr": 0.05, "optimizer": "adamw", "weight_decay": 0
+  }
+}

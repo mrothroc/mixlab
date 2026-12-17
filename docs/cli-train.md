@@ -158,6 +158,7 @@ For `input_adapter.kind: "grid"`, `-train` names a grid dataset manifest and
 and resume flags apply; token/BPB options do not. See the
 [grid workflow](dense-grid.md#augmentation-and-staged-training) for D4,
 two-stage freezing and [native grid resume](dense-grid.md#resume).
-After training, use `predict-grid` or `export-torch-state`; neither applies
-training augmentation. [Full reference recipes](../examples/grid_unet_reference/README.md)
+After training, use `predict-grid` or, for single grids, `export-torch-state`;
+neither applies training augmentation. [Paired grids](paired-grids.md)
+use native checkpoints and return logits. [Full reference recipes](../examples/grid_unet_reference/README.md)
 document their deliberate protocol differences.

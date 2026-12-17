@@ -4,6 +4,11 @@ Dense regression maps fixed-size multi-channel grids to continuous output grids.
 It is a native task, separate from token models and sequence classification.
 Start with [`grid_regression_tiny.json`](../examples/grid_regression_tiny.json).
 
+For two image inputs and an independently sized binary response, use the
+[paired grid workflow](paired-grids.md). It uses weighted BCE on raw logits
+and [v4 records](paired-grids.md#data-and-storage). The shape, masked MSE,
+bit-mask and export contracts below describe single grids.
+
 ## Configuration
 
 Use `input_adapter: {"kind":"grid","channels":2,"height":8,"width":8}`,

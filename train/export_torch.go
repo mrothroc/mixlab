@@ -29,6 +29,9 @@ func RunExportTorchState(opts ExportTorchStateOptions) error {
 	if !cfg.GridEnabled() {
 		return fmt.Errorf("export-torch-state v1 supports dense grid models only")
 	}
+	if cfg.InputAdapter.PairedGrid != nil {
+		return fmt.Errorf("export-torch-state does not support paired_grid; use native predict-grid")
+	}
 	mapping, err := loadTorchStateMap(opts.MapPath)
 	if err != nil {
 		return err

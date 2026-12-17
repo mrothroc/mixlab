@@ -16,6 +16,13 @@ type gridBestArtifact struct {
 	score                         float64
 }
 
+func gridBestMetricKey(cfg *ArchConfig) string {
+	if cfg.GridEnabled() && cfg.InputAdapter.PairedGrid != nil {
+		return "grid_best_weighted_bce_logits"
+	}
+	return "grid_best_masked_rmse"
+}
+
 func newGridBestArtifact(cfg *ArchConfig, dir, datasetHash string, resume bool) (*gridBestArtifact, error) {
 	if dir == "" {
 		return nil, nil
@@ -37,7 +44,7 @@ func newGridBestArtifact(cfg *ArchConfig, dir, datasetHash string, resume bool) 
 	if meta["grid_best_config_hash"] != hash || meta["grid_best_dataset_hash"] != datasetHash {
 		return nil, fmt.Errorf("grid best checkpoint lacks matching config/dataset selection metadata; use a fresh checkpoint directory")
 	}
-	b.score, err = strconv.ParseFloat(meta["grid_best_masked_rmse"], 64)
+	b.score, err = strconv.ParseFloat(meta[gridBestMetricKey(cfg)], 64)
 	if err != nil || b.score < 0 || math.IsNaN(b.score) || math.IsInf(b.score, 0) {
 		return nil, fmt.Errorf("grid best checkpoint has invalid selection score")
 	}
@@ -58,7 +65,7 @@ func (b *gridBestArtifact) save(cfg *ArchConfig, trainer any, shapes []WeightSha
 	// Weights and their score share one atomic safetensors replacement.
 	err = exportSafetensorsWithMetadata(b.path, cfg, shapes, weights, map[string]string{
 		"grid_best_config_hash": b.configHash, "grid_best_dataset_hash": b.datasetHash,
-		"grid_best_masked_rmse": strconv.FormatFloat(score, 'g', -1, 64),
+		gridBestMetricKey(cfg): strconv.FormatFloat(score, 'g', -1, 64),
 	})
 	if err == nil {
 		b.score = score

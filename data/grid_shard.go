@@ -38,6 +38,11 @@ type GridNormalization struct {
 
 // GridGeometry describes external CHW records. GPU batches are NHWC.
 type GridGeometry struct {
+	PairedChannels int `json:"paired_channels,omitempty"`
+	PairedHeight   int `json:"paired_height,omitempty"`
+	PairedWidth    int `json:"paired_width,omitempty"`
+	TargetHeight   int `json:"target_height,omitempty"`
+	TargetWidth    int `json:"target_width,omitempty"`
 	VectorDim      int `json:"vector_dim,omitempty"`
 	Channels       int `json:"channels"`
 	Height         int `json:"height"`
@@ -53,13 +58,17 @@ func (g GridGeometry) Validate() error {
 		return fmt.Errorf("invalid grid geometry %+v", g)
 	}
 	n := int64(1)
-	for _, d := range []int{g.Height, g.Width, g.Channels + g.TargetChannels} {
+	channels := g.Channels
+	if !g.Paired() {
+		channels += g.TargetChannels
+	}
+	for _, d := range []int{g.Height, g.Width, channels} {
 		if int64(d) > math.MaxInt32 || n > math.MaxInt32/int64(d) {
 			return fmt.Errorf("grid geometry overflows: %+v", g)
 		}
 		n *= int64(d)
 	}
-	return nil
+	return g.validatePair()
 }
 
 func (m *DatasetManifest) validateGrid() error {
@@ -73,7 +82,12 @@ func (m *DatasetManifest) validateGrid() error {
 	if m.Grid.VectorDim > 0 {
 		format = GridShardVectorFormat
 	}
-	if m.ShardFormat == GridShardTargetMaskFormat {
+	if m.Grid.Paired() {
+		format = GridShardPairFormat
+		if m.FeatureDType != "float32" || (m.GridProvenance != nil && m.GridProvenance.Normalization != nil) {
+			return fmt.Errorf("paired grids require float32 storage and no normalization metadata")
+		}
+	} else if m.ShardFormat == GridShardTargetMaskFormat {
 		format = GridShardTargetMaskFormat
 	}
 	if m.ShardFormat != format || m.Task == nil || m.Task.Type != "dense_regression" || m.Task.NumLabels != 0 {
@@ -89,6 +103,9 @@ func (m *DatasetManifest) validateGrid() error {
 		return fmt.Errorf("grid manifest has no splits")
 	}
 	for name, s := range m.Splits {
+		if m.Grid.Paired() && (name == "train" || name == "val") && m.Grid.TargetChannels == 0 {
+			return fmt.Errorf("paired %s split requires targets and weights", name)
+		}
 		if !validDatasetIdentifier(name) || s.Pattern == "" || filepath.IsAbs(s.Pattern) || s.Sequences <= 0 || s.Shards <= 0 {
 			return fmt.Errorf("invalid grid split %q", name)
 		}
@@ -180,6 +197,14 @@ func OpenGridShard(path string) (s *GridShard, err error) {
 	if s.Version == 3 {
 		reservedStart = 11
 	}
+	if s.Version == 4 {
+		if word(2) != 1 || word(10) != 0 || word(11) == 0 {
+			return nil, fmt.Errorf("grid v4 requires float32 paired images without mask planes")
+		}
+		s.Geometry.PairedChannels, s.Geometry.PairedHeight, s.Geometry.PairedWidth = word(11), word(12), word(13)
+		s.Geometry.TargetHeight, s.Geometry.TargetWidth = word(14), word(15)
+		reservedStart = 16
+	}
 	if word(2) == 2 {
 		s.bytesPerFloat = 2
 		s.DType = "float16"
@@ -187,9 +212,11 @@ func OpenGridShard(path string) (s *GridShard, err error) {
 	if err = s.Geometry.Validate(); err != nil {
 		return nil, err
 	}
-	s.maskPlanes, err = gridMaskPlaneCount(s.Version, s.Geometry.TargetChannels, word(10))
-	if err != nil {
-		return nil, err
+	if !s.Geometry.Paired() {
+		s.maskPlanes, err = gridMaskPlaneCount(s.Version, s.Geometry.TargetChannels, word(10))
+		if err != nil {
+			return nil, err
+		}
 	}
 	count, metaLen := word(7), word(8)
 	if count <= 0 || count > 1_000_000 || metaLen <= 0 || metaLen > 16<<20 {
@@ -217,11 +244,7 @@ func OpenGridShard(path string) (s *GridShard, err error) {
 		}
 		seen[id] = true
 	}
-	g := s.Geometry
-	pixels := int64(g.Height) * int64(g.Width)
-	s.stride = pixels * int64(g.Channels+g.TargetChannels) * int64(s.bytesPerFloat)
-	s.stride += gridMaskBytes(pixels, s.maskPlanes)
-	s.stride += int64(g.VectorDim) * 4
+	s.stride = s.Geometry.encodedSize(s.bytesPerFloat, s.maskPlanes)
 	s.start = 1024 + int64(metaLen)
 	stat, err := f.Stat()
 	if err != nil {
@@ -248,9 +271,16 @@ func (s *GridShard) ReadNHWC(index int, x, y, mask []float32) error {
 // ReadNHWCWithVectors reads the map and its aligned, untransformed vector into
 // caller-owned buffers. A v1 shard requires an empty vector buffer.
 func (s *GridShard) ReadNHWCWithVectors(index int, x, y, mask, vectors []float32) error {
+	if s.Geometry.Paired() {
+		return fmt.Errorf("paired grid requires a paired batch reader")
+	}
+	return s.readRecord(index, x, nil, y, mask, nil, vectors)
+}
+
+func (s *GridShard) readRecord(index int, x, z, y, mask, weights, vectors []float32) error {
 	g := s.Geometry
-	p := g.Height * g.Width
-	if index < 0 || index >= len(s.IDs) || len(x) != p*g.Channels || len(y) != p*g.TargetChannels || len(mask) != len(y) || len(vectors) != g.VectorDim {
+	layout := g.payload()
+	if index < 0 || index >= len(s.IDs) || len(x) != layout.x || len(z) != layout.z || len(y) != layout.y || len(mask) != layout.mask || len(weights) != layout.weights || len(vectors) != layout.v {
 		return fmt.Errorf("grid record/index buffer mismatch")
 	}
 	if _, err := s.file.ReadAt(s.scratch, s.start+int64(index)*s.stride); err != nil {
@@ -262,26 +292,50 @@ func (s *GridShard) ReadNHWCWithVectors(index int, x, y, mask, vectors []float32
 		}
 		return math.Float32frombits(binary.LittleEndian.Uint32(s.scratch[n*4:]))
 	}
-	for c := 0; c < g.Channels; c++ {
-		for j := 0; j < p; j++ {
-			v := read(c*p + j)
-			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-				return fmt.Errorf("grid input contains nonfinite value")
-			}
-			x[j*g.Channels+c] = v
+	offset := 0
+	decode := func(dst []float32, channels int, field string) error {
+		if len(dst) == 0 {
+			return nil
 		}
+		pixels := len(dst) / channels
+		for c := 0; c < channels; c++ {
+			for j := 0; j < pixels; j++ {
+				v := read(offset + c*pixels + j)
+				if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+					return fmt.Errorf("grid %s contains nonfinite value", field)
+				}
+				dst[j*channels+c] = v
+			}
+		}
+		offset += len(dst)
+		return nil
 	}
-	for c := 0; c < g.TargetChannels; c++ {
-		for j := 0; j < p; j++ {
-			v := read(p*g.Channels + c*p + j)
-			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-				return fmt.Errorf("grid target contains nonfinite value")
-			}
-			y[j*g.TargetChannels+c] = v
+	if err := decode(x, g.Channels, "input"); err != nil {
+		return err
+	}
+	if err := decode(z, g.PairedChannels, "paired input"); err != nil {
+		return err
+	}
+	if err := decode(y, g.TargetChannels, "target"); err != nil {
+		return err
+	}
+	if g.Paired() {
+		if err := decode(weights, 1, "loss weight"); err != nil {
+			return err
 		}
+		for j, target := range y {
+			if target != 0 && target != 1 {
+				return fmt.Errorf("grid target %d must be binary", j)
+			}
+			if weights[j] < 0 {
+				return fmt.Errorf("negative grid loss weight at %d", j)
+			}
+		}
+		return nil
 	}
 	if g.TargetChannels > 0 {
-		offset := p * (g.Channels + g.TargetChannels) * s.bytesPerFloat
+		p := g.Height * g.Width
+		offset *= s.bytesPerFloat
 		bits := s.scratch[offset : offset+int(gridMaskBytes(int64(p), s.maskPlanes))]
 		if err := decodeGridMasks(bits, p, g.TargetChannels, s.maskPlanes, mask); err != nil {
 			return err
