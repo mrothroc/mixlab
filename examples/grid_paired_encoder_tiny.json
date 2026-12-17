@@ -1,0 +1,36 @@
+{
+  "name": "grid_paired_encoder_tiny",
+  "input_adapter": {
+    "kind": "grid", "channels": 1, "height": 4, "width": 5,
+    "paired_grid": {"channels": 1, "height": 2, "width": 3}
+  },
+  "dense_regression": {
+    "output": "net.logits", "target_channels": 1, "loss": "weighted_bce_logits"
+  },
+  "blocks": [{
+    "type": "custom", "name": "net",
+    "weights": [
+      {"name": "kernel", "shape": ["2", "1", "1", "1"], "init": {"kind": "pytorch_conv_uniform"}},
+      {"name": "bias", "shape": ["2"], "init": {"kind": "zero"}},
+      {"name": "gamma", "shape": ["2"]},
+      {"name": "beta", "shape": ["2"]},
+      {"name": "mean", "shape": ["2"]},
+      {"name": "sigma", "shape": ["2"]},
+      {"name": "readout", "shape": ["1", "1", "1", "2"], "init": {"kind": "zero"}}
+    ],
+    "ops": [
+      {"op": "conv2d", "inputs": ["x", "kernel", "bias"], "output": "ax", "params": {"kernel": 1}},
+      {"op": "spatial_batch_norm", "inputs": ["ax", "gamma", "beta", "mean", "sigma"], "output": "nx"},
+      {"op": "conv2d", "inputs": ["z", "kernel", "bias"], "output": "az", "params": {"kernel": 1}},
+      {"op": "spatial_batch_norm", "inputs": ["az", "gamma", "beta", "mean", "sigma"], "output": "nz"},
+      {"op": "slice", "inputs": ["nx"], "output": "rows", "params": {"start": 1, "end": 3, "step": 1, "axis": 1}},
+      {"op": "slice", "inputs": ["rows"], "output": "crop", "params": {"start": 1, "end": 4, "step": 1, "axis": 2}},
+      {"op": "add", "inputs": ["crop", "nz"], "output": "pair"},
+      {"op": "conv2d", "inputs": ["pair", "readout"], "output": "logits", "params": {"kernel": 1}}
+    ]
+  }],
+  "training": {
+    "objective": "dense_regression", "batch_size": 2, "steps": 24, "seed": 42,
+    "warmup_steps": 0, "hold_steps": 0, "lr": 0.05, "optimizer": "adamw", "weight_decay": 0
+  }
+}

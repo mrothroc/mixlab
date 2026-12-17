@@ -103,6 +103,8 @@ var irToGPUOp = map[int]int{
 	ir.OpSpatialPad:           OpSpatialPad,
 	ir.OpCartesianToPolar:     OpCartesianToPolar,
 	ir.OpPolarToCartesian:     OpPolarToCartesian,
+	ir.OpSpatialBatchNorm:     OpSpatialBatchNorm,
+	ir.OpSpatialEMA:           OpSpatialEMA,
 	ir.OpMaskedSymmetricKL:    OpMaskedSymmetricKL,
 	ir.OpMaskedMarginPLL:      OpMaskedMarginPLL,
 	ir.OpMaskedZLoss:          OpMaskedZLoss,

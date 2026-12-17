@@ -11,6 +11,16 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 		b.ParameterIndices = append(b.ParameterIndices, i)
 	}
 	b.Boundaries = []ContractBoundary{{ID: b.OwnerID + "/prediction", OwnerID: b.OwnerID, Stages: []string{"emit"}, ObservationUnit: "independent_grid_record", Commit: "evaluation_only_no_cross_record_state", Description: "Configured feed-forward graph; separate stage weights do not imply iterative refinement"}}
+	for _, op := range p.Ops {
+		if op.Code == OpSpatialEMA {
+			b.Boundaries = append(b.Boundaries, ContractBoundary{
+				ID: b.OwnerID + "/statistics/" + op.Inputs[0], OwnerID: b.OwnerID,
+				Stages: []string{"observe", "update"}, ObservationUnit: "real_grid_batch_per_branch",
+				Commit:      "successful_optimizer_update",
+				Description: "One running mean and sigma update from equally weighted branch observations; read-only at evaluation",
+			})
+		}
+	}
 	p.BlockContracts = []BlockContract{b}
 	pc := programContract(p)
 	pc.SelectedOutput = selected
@@ -102,7 +112,7 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 	// Record the exact detached operations and output selection so validation
 	// catches changes to gradient boundaries and provenance, not just shapes.
 	for _, op := range p.Ops {
-		if op.Code == OpStopGradient || op.Code == OpCartesianToPolar || op.Code == OpPolarToCartesian || (len(op.Outputs) == 1 && op.Outputs[0] == "predictions") {
+		if op.Code == OpSpatialBatchNorm || op.Code == OpSpatialEMA || op.Code == OpStopGradient || op.Code == OpCartesianToPolar || op.Code == OpPolarToCartesian || (len(op.Outputs) == 1 && op.Outputs[0] == "predictions") {
 			pc.Ops = append(pc.Ops, contractOpBinding(op))
 		}
 	}

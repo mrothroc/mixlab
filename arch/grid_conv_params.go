@@ -13,6 +13,7 @@ func (p spatialPair) String() string {
 
 type conv2DParameters struct {
 	Kernel, Stride, Padding, Dilation spatialPair
+	Groups                            int
 }
 
 func parseSpatialPair(value any) (spatialPair, error) {
@@ -43,10 +44,10 @@ func parseSpatialPair(value any) (spatialPair, error) {
 }
 
 func convolutionParameters(op OpSpec) (conv2DParameters, error) {
-	p := conv2DParameters{Stride: spatialPair{1, 1}, Dilation: spatialPair{1, 1}}
+	p := conv2DParameters{Stride: spatialPair{1, 1}, Dilation: spatialPair{1, 1}, Groups: 1}
 	if op.Op != "conv2d" {
 		k, s, pad, d, err := spatialOpParams(op)
-		return conv2DParameters{spatialPair{k, k}, spatialPair{s, s}, spatialPair{pad, pad}, spatialPair{d, d}}, err
+		return conv2DParameters{spatialPair{k, k}, spatialPair{s, s}, spatialPair{pad, pad}, spatialPair{d, d}, 1}, err
 	}
 	for name, value := range op.Params {
 		if name == "output_padding" {
@@ -58,6 +59,13 @@ func convolutionParameters(op OpSpec) (conv2DParameters, error) {
 		}
 		var dest *spatialPair
 		switch name {
+		case "groups":
+			n, err := gridInteger(value)
+			if err != nil || n <= 0 {
+				return p, fmt.Errorf("conv2d groups must be a positive integer")
+			}
+			p.Groups = n
+			continue
 		case "kernel":
 			dest = &p.Kernel
 		case "stride":
@@ -84,6 +92,11 @@ func convolutionParameters(op OpSpec) (conv2DParameters, error) {
 }
 
 func (p conv2DParameters) intParams() []int {
+	// The ABI has eight integer slots. In the grouped form the validated
+	// OHWI weight supplies the kernel extents; old forms stay byte-identical.
+	if p.Groups > 1 {
+		return []int{p.Stride[0], p.Stride[1], p.Padding[0], p.Padding[1], p.Dilation[0], p.Dilation[1], p.Groups}
+	}
 	if p.Kernel[0] == p.Kernel[1] && p.Stride[0] == p.Stride[1] && p.Padding[0] == p.Padding[1] && p.Dilation[0] == p.Dilation[1] {
 		values := []int{p.Kernel[0], p.Stride[0], p.Padding[0]}
 		if p.Dilation[0] != 1 {

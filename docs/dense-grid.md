@@ -80,9 +80,10 @@ Spatial custom operations:
 
 | Op | Inputs | Parameters and semantics |
 |---|---|---|
-| `conv2d` | input, kernel, optional bias | Kernel `[Cout,Kh,Kw,Cin]`; `kernel`, `stride` (default 1), `padding` (default 0), `dilation` (default 1) each accept an integer or `[H,W]`. Kernel/stride/dilation must be positive, padding nonnegative. |
+| `conv2d` | input, kernel, optional bias | Kernel `[Cout,Kh,Kw,Cin/groups]`; positive integer `groups` (default 1) divides both channel counts. `kernel`, `stride` (default 1), `padding` (default 0), `dilation` (default 1) each accept an integer or `[H,W]`. Kernel/stride/dilation must be positive, padding nonnegative. |
 | `conv_transpose2d` | input, kernel, optional bias | Square kernel `[Cin,K,K,Cout]`; integer `kernel`, `stride`, `padding`; `output_padding` must be 0. No dilation or pairs. |
-| `max_pool2d` | input | `kernel=stride`, padding 0; floor output sizes; first maximum receives gradient on ties. |
+| `max_pool2d` | input | Positive integer `kernel` and `stride` (default 1), padding 0. Output per axis: `floor((input-kernel)/stride)+1`. First row-major maximum wins ties; overlapping gradients add. |
+| `spatial_batch_norm` | input, gamma, beta, running mean, running sigma | [Paired grids only](paired-grids.md#shared-encoders). Four declared `[C]` vectors, optional EMA `rate` (default 0.05). |
 | `pad` | one rank-4 NHWC input | Required `axis1:[before,after]`, `axis2:[before,after]` and `mode:"zero"`, `"edge"` or `"circular"`; no batch/channel padding. |
 | `group_norm` | input, scale, bias | NHWC activation, affine vectors `[C]`; required positive integer `groups` dividing C, optional finite positive `eps` (default `1e-5`). |
 | `concat` | two inputs | `axis:3`; matching batch/height/width. |
@@ -736,7 +737,7 @@ requires a new run or a weights-only warm start, not exact resume.
 `export-torch-state` is a CPU-only, grid-only weight/layout exporter. It does not
 export Python model code or require MLX. Existing grid HF rejection is unchanged.
 For rectangular/dilated convolutions the OHWI-to-OIHW weight mapping is unchanged;
-the consumer's `torch.nn.Conv2d` must use the same per-axis kernel, dilation, stride
+the consumer's `torch.nn.Conv2d` must use the same group count, per-axis kernel, dilation, stride
 and padding. Map spatial `pad` to `torch.nn.functional.pad` using `(left,right,top,bottom)`
 and modes `constant` (value 0), `replicate`, or `circular`, respectively. These settings
 are retained in the exported `config.json`, not encoded in the weight tensor.

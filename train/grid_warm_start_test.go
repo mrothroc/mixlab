@@ -12,6 +12,38 @@ import (
 	"github.com/mrothroc/mixlab/arch"
 )
 
+func TestGridEncoderCheckpointState(t *testing.T) {
+	cfg, err := LoadArchConfig("../examples/grid_paired_encoder_tiny.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes, err := computeWeightShapes(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := initWeightData(shapes, 4, "", 0)
+	path := filepath.Join(t.TempDir(), "state.safetensors")
+	for _, sigma := range []float32{0, -1, 0.5} {
+		w[5][0], w[5][1] = sigma, sigma
+		if err = exportSafetensors(path, cfg, shapes, w); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = loadGridWeights(path, cfg, shapes, nil)
+		if sigma <= 0 && (err == nil || !strings.Contains(err.Error(), "sigma")) || sigma > 0 && err != nil {
+			t.Fatalf("sigma %g: %v", sigma, err)
+		}
+	}
+	for _, op := range cfg.Blocks[0].Ops {
+		if op.Op == "spatial_batch_norm" {
+			in := op.Inputs
+			in[3], in[4] = in[4], in[3]
+		}
+	}
+	if _, _, err = loadGridWeights(path, cfg, shapes, nil); err == nil || !strings.Contains(err.Error(), "layout") {
+		t.Fatal(err)
+	}
+}
+
 func TestGridWarmStartLogicalIdentity(t *testing.T) {
 	cfg, err := LoadArchConfig("../examples/grid_regression_tiny.json")
 	if err != nil {

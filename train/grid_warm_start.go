@@ -11,8 +11,9 @@ import (
 )
 
 type gridLoadReport struct {
-	Loaded []string
-	New    []string
+	Loaded    []string
+	New       []string
+	coldStats bool
 }
 
 func gridWarmStartPath(cfg *ArchConfig, opts TrainOptions) (string, error) {
@@ -41,6 +42,10 @@ func gridWarmStartPath(cfg *ArchConfig, opts TrainOptions) (string, error) {
 // loadGridWeights uses declared logical identities only. Legacy checkpoints
 // without metadata must match the exact physical index/name inventory.
 func loadGridWeights(path string, cfg *ArchConfig, shapes []WeightShape, allowMissing []string) ([][]float32, gridLoadReport, error) {
+	return loadGridCheckpoint(path, cfg, shapes, allowMissing, false)
+}
+
+func loadGridCheckpoint(path string, cfg *ArchConfig, shapes []WeightShape, allowMissing []string, allowCold bool) ([][]float32, gridLoadReport, error) {
 	report := gridLoadReport{}
 	var metadata map[string]string
 	tensors, err := loadSafetensorsWithMetadata(path, &metadata)
@@ -109,7 +114,7 @@ func loadGridWeights(path string, cfg *ArchConfig, shapes []WeightShape, allowMi
 	for j, shape := range shapes {
 		physical, ok := identities[shape.Name]
 		if !ok {
-			if allowed[shape.Name] {
+			if allowed[shape.Name] && !shape.IsBuffer {
 				report.New = append(report.New, shape.Name)
 			} else {
 				missing = append(missing, shape.Name)
@@ -130,6 +135,31 @@ func loadGridWeights(path string, cfg *ArchConfig, shapes []WeightShape, allowMi
 	}
 	if len(missing) > 0 {
 		return nil, report, fmt.Errorf("missing logical weights (not allowed by init_allow_missing): %v", missing)
+	}
+	// Only replay before the first commit may restore the all-zero initial
+	// state. A mixed or partially populated state is never a cold checkpoint.
+	if norms := cfg.GridSpatialNorms(); len(norms) > 0 {
+		buffers := map[string][]float32{}
+		allZero := true
+		for i, s := range shapes {
+			if s.IsBuffer {
+				buffers[s.Name] = weights[i]
+				for _, v := range weights[i] {
+					allZero = allZero && v == 0
+				}
+			}
+		}
+		report.coldStats = allowCold && allZero
+		for _, n := range norms {
+			if len(buffers[n.Mean]) == 0 || len(buffers[n.Sigma]) == 0 {
+				return nil, report, fmt.Errorf("missing spatial_batch_norm buffers for %s", n.Sigma)
+			}
+			for _, v := range buffers[n.Sigma] {
+				if !report.coldStats && v <= 0 {
+					return nil, report, fmt.Errorf("spatial_batch_norm running sigma %q must be positive; train before evaluating", n.Sigma)
+				}
+			}
+		}
 	}
 	return weights, report, nil
 }

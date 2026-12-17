@@ -9,16 +9,21 @@ namespace mlx_ir {
 namespace {
 struct ConvParameters {
   std::array<int, 2> kernel, stride, padding, dilation;
+  int groups = 1;
 };
 
-ConvParameters convolution_parameters(const IRop& op) {
+ConvParameters convolution_parameters(const IRop& op, const mx::array& w) {
   if (op.n_float_params != 0 || (op.n_inputs != 2 && op.n_inputs != 3) || op.n_outputs != 1)
     throw std::runtime_error("convolution requires input,weight[,bias] and one output");
   const int* p = op.int_params;
+  if (op.type == OP_CONV2D && op.n_int_params == 7) {
+    if (p[6] < 2) throw std::runtime_error("invalid grouped convolution count");
+    return {{w.shape(1), w.shape(2)}, {p[0], p[1]}, {p[2], p[3]}, {p[4], p[5]}, p[6]};
+  }
   if (op.type == OP_CONV2D && op.n_int_params == 8)
     return {{p[0], p[1]}, {p[2], p[3]}, {p[4], p[5]}, {p[6], p[7]}};
   if (op.n_int_params != 3 && !(op.type == OP_CONV2D && op.n_int_params == 4))
-    throw std::runtime_error("convolution requires 3 legacy params, 4 dilated params, or 8 conv2d per-axis params");
+    throw std::runtime_error("convolution requires 3 legacy, 4 dilated, 7 grouped or 8 per-axis params");
   int d = op.n_int_params == 4 ? p[3] : 1;
   return {{p[0], p[0]}, {p[1], p[1]}, {p[2], p[2]}, {d, d}};
 }
@@ -34,13 +39,14 @@ void checked_shape(const mx::Shape& shape) {
 }  // namespace
 
 mx::array spatial_convolution(const IRop& op, const std::vector<mx::array>& inputs) {
-  auto p = convolution_parameters(op);
   auto x = inputs.at(0), w = inputs.at(1);
   bool transpose = op.type == OP_CONV_TRANSPOSE2D;
   if (x.ndim() != 4 || w.ndim() != 4)
     throw std::runtime_error("convolution requires rank-4 input and weight");
+  auto p = convolution_parameters(op, w);
   int cin = w.shape(transpose ? 0 : 3), cout = w.shape(transpose ? 3 : 0);
-  if (x.shape(3) != cin) throw std::runtime_error("convolution input channels mismatch");
+  if (x.shape(3) != int64_t(cin) * p.groups || cout % p.groups != 0)
+    throw std::runtime_error("convolution input channels mismatch or invalid output groups");
   mx::Shape output = {x.shape(0), 0, 0, cout};
   for (int a = 0; a < 2; ++a) {
     int k = p.kernel[a], s = p.stride[a], pad = p.padding[a], d = p.dilation[a];
@@ -66,7 +72,7 @@ mx::array spatial_convolution(const IRop& op, const std::vector<mx::array>& inpu
   std::pair<int, int> padding = {p.padding[0], p.padding[1]};
   std::pair<int, int> dilation = {p.dilation[0], p.dilation[1]};
   auto y = transpose ? mx::conv_transpose2d(x, w, stride, padding)
-                     : mx::conv2d(x, w, stride, padding, dilation);
+                     : mx::conv2d(x, w, stride, padding, dilation, p.groups);
   if (inputs.size() == 3) {
     auto bias = inputs[2];
     if (!((bias.ndim() == 1 && bias.shape(0) == cout) ||
@@ -75,6 +81,45 @@ mx::array spatial_convolution(const IRop& op, const std::vector<mx::array>& inpu
     y = y + mx::reshape(bias, {cout});
   }
   return y;
+}
+
+mx::array spatial_pool(const IRop& op, const mx::array& x) {
+  if (op.n_inputs != 1 || op.n_outputs != 1 || op.n_int_params != 3 ||
+      op.n_float_params || x.ndim() != 4 || op.int_params[2] != 0)
+    throw std::runtime_error("max_pool2d requires NHWC and zero padding");
+  const int k = op.int_params[0], stride = op.int_params[1];
+  if (k < 1 || stride < 1 || x.shape(1) < k || x.shape(2) < k)
+    throw std::runtime_error("invalid max_pool2d kernel or stride");
+  if (stride != k) {
+    // Width first, then height. Strict comparisons retain the first maximum
+    // in row-major order. Slice adjoints add overlapping contributions.
+    auto reduce = [&](const mx::array& value, int axis) {
+      const int n = (value.shape(axis) - k) / stride + 1;
+      auto at = [&](int offset) {
+        mx::Shape starts(4, 0), stops = value.shape(), strides(4, 1);
+        starts[axis] = offset;
+        stops[axis] = offset + (n - 1) * stride + 1;
+        strides[axis] = stride;
+        return mx::slice(value, starts, stops, strides);
+      };
+      auto best = at(0);
+      for (int i = 1; i < k; ++i) {
+        auto candidate = at(i);
+        best = mx::where(mx::stop_gradient(mx::greater(candidate, best)), candidate, best);
+      }
+      return best;
+    };
+    return reduce(reduce(x, 2), 1);
+  }
+  if (k == 1) return x;
+  const int b = x.shape(0), h = x.shape(1)/k, w = x.shape(2)/k, c = x.shape(3);
+  auto cropped = mx::slice(x, {0,0,0,0}, {b,h*k,w*k,c});
+  auto windows = mx::reshape(mx::transpose(mx::reshape(cropped, {b,h,k,w,k,c}),
+                                            {0,1,3,5,2,4}), {b,h,w,c,k*k});
+  auto maxima = mx::equal(windows, mx::max(windows, 4, true));
+  auto first = mx::stop_gradient(mx::logical_and(
+      maxima, mx::equal(mx::cumsum(mx::astype(maxima, mx::int32), 4), mx::array(1))));
+  return mx::sum(windows * mx::astype(first, windows.dtype()), 4);
 }
 
 mx::array spatial_pad(const IRop& op, const mx::array& input) {

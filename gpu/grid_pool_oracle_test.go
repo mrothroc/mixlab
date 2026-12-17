@@ -9,7 +9,8 @@ import "fmt"
 func gridPoolCPUFixtures() []gridReferenceCase {
 	var cases []gridReferenceCase
 	const batch, height, width, channels = 2, 7, 9, 3
-	for _, k := range []int{1, 2, 3, 4} {
+	for _, p := range [][2]int{{1, 1}, {2, 2}, {3, 3}, {4, 4}, {3, 2}, {3, 1}, {2, 3}} {
+		k, stride := p[0], p[1]
 		for _, tied := range []bool{false, true} {
 			x := make([]float32, batch*height*width*channels)
 			for i := range x {
@@ -25,7 +26,7 @@ func gridPoolCPUFixtures() []gridReferenceCase {
 					x[i+1], x[i+2] = -2, 3
 				}
 			}
-			h, w := height/k, width/k
+			h, w := (height-k)/stride+1, (width-k)/stride+1
 			out := make([]float32, batch*h*w*channels)
 			cot := make([]float32, len(out))
 			grad := make([]float32, len(x))
@@ -33,10 +34,10 @@ func gridPoolCPUFixtures() []gridReferenceCase {
 				for y := 0; y < h; y++ {
 					for col := 0; col < w; col++ {
 						for c := 0; c < channels; c++ {
-							best := ((b*height+y*k)*width+col*k)*channels + c
+							best := ((b*height+y*stride)*width+col*stride)*channels + c
 							for ky := 0; ky < k; ky++ {
 								for kx := 0; kx < k; kx++ {
-									idx := ((b*height+y*k+ky)*width+col*k+kx)*channels + c
+									idx := ((b*height+y*stride+ky)*width+col*stride+kx)*channels + c
 									if x[idx] > x[best] {
 										best = idx
 									}
@@ -44,14 +45,14 @@ func gridPoolCPUFixtures() []gridReferenceCase {
 							}
 							i := ((b*h+y)*w+col)*channels + c
 							out[i], cot[i] = x[best], float32(i%7-3)/2
-							grad[best] = 2 * out[i] * cot[i] * cot[i] / float32(len(out))
+							grad[best] += 2 * out[i] * cot[i] * cot[i] / float32(len(out))
 						}
 					}
 				}
 			}
 			inShape, outShape := []int{batch, height, width, channels}, []int{batch, h, w, channels}
 			cases = append(cases, gridReferenceCase{
-				Name: fmt.Sprintf("pool_cpu_k%d_ties_%t", k, tied), Op: "max_pool2d", Kernel: k, Stride: k,
+				Name: fmt.Sprintf("pool_cpu_k%d_s%d_ties_%t", k, stride, tied), Op: "max_pool2d", Kernel: k, Stride: stride,
 				Weights:   []gridReferenceTensor{{Shape: inShape, Data: x}},
 				Grads:     []gridReferenceTensor{{Shape: inShape, Data: grad}},
 				Output:    gridReferenceTensor{Shape: outShape, Data: out},
