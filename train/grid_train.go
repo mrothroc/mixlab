@@ -109,8 +109,11 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		return result, err
 	}
 	var weights [][]float32
+	coldStats := len(cfg.GridSpatialNorms()) > 0 && initPath == ""
 	if setup.Loaded != nil {
-		weights, _, err = loadGridWeights(setup.Loaded.ModelPath, cfg, shapes, nil)
+		var report gridLoadReport
+		weights, report, err = loadGridCheckpoint(setup.Loaded.ModelPath, cfg, shapes, nil, setup.Loaded.Manifest.Optimizer.CommittedSteps == 0)
+		coldStats = report.coldStats
 		if err != nil {
 			return result, err
 		}
@@ -287,8 +290,8 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		return stop || (cfg.Training.TargetValLoss > 0 && score <= cfg.Training.TargetValLoss), nil
 	}
 	finalValidationOnly := setup.Loaded != nil && setup.StartStep == steps
-	// Validate the whole split before any committed update or best selection.
-	if validationPending {
+	// A new spatial norm has zero sigma until the first committed observation.
+	if validationPending && !coldStats {
 		stopped, err = validate(setup.StartStep)
 		if err != nil {
 			return result, err
@@ -318,11 +321,16 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	if g := ds.Geometry; g.Paired() {
 		fmt.Printf("  [%s] paired_grid=%dx%dx%d response=%dx%d loss=%s\n", cfg.Name, g.PairedChannels, g.PairedHeight, g.PairedWidth, g.TargetHeight, g.TargetWidth, cfg.DenseRegression.Loss)
 	}
-	var frozen []string
+	var frozen, running []string
 	for _, shape := range shapes {
-		if shape.Frozen {
+		if shape.IsBuffer {
+			running = append(running, shape.Name)
+		} else if shape.Frozen {
 			frozen = append(frozen, shape.Name)
 		}
+	}
+	if len(running) > 0 {
+		fmt.Printf("  [%s] running_buffers=%d names=%v\n", cfg.Name, len(running), running)
 	}
 	fmt.Printf("  [%s] trainable_weights=%d frozen_or_unreachable=%d names=%v\n", cfg.Name, len(gridTrainableNames(shapes)), len(frozen), frozen)
 	for step := setup.StartStep; step < steps && !stopped; step++ {
@@ -388,13 +396,15 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			}
 		}
 		// Publish before validation, which can also fail under memory pressure.
-		validationPending = (step+1)%valEvery == 0 || step+1 == steps
+		firstObservation := coldStats && !stats.LastStepSkipped
+		coldStats = coldStats && !firstObservation
+		validationPending = coldStats || firstObservation || (step+1)%valEvery == 0 || step+1 == steps
 		if recovery != nil && ((step+1)%gridRecoveryEvery(opts.CheckpointEvery, valEvery) == 0 || step+1 == steps) {
 			if e = recovery.publish(step+1, func(dir string) (string, error) { return checkpoint(step+1, dir) }); e != nil {
 				return result, e
 			}
 		}
-		if (step+1)%valEvery == 0 || step+1 == steps {
+		if validationPending && !coldStats {
 			stopped, e = validate(step + 1)
 			if e != nil {
 				return result, e
@@ -409,6 +419,9 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		if err = loader.Close(); err != nil {
 			return result, err
 		}
+	}
+	if coldStats {
+		return result, fmt.Errorf("spatial_batch_norm has no committed running statistics")
 	}
 	if opts.SafetensorsPath != "" {
 		if err = save(opts.SafetensorsPath); err != nil {

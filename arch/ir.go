@@ -121,6 +121,8 @@ const OpGroupNorm = 112        // OP_GROUP_NORM
 const OpSpatialPad = 113       // OP_SPATIAL_PAD
 const OpCartesianToPolar = 114 // OP_CARTESIAN_TO_POLAR
 const OpPolarToCartesian = 115 // OP_POLAR_TO_CARTESIAN
+const OpSpatialBatchNorm = 116 // OP_SPATIAL_BATCH_NORM
+const OpSpatialEMA = 117       // OP_SPATIAL_EMA
 
 const (
 	SegmentMaskModeNone            = 0

@@ -1726,16 +1726,17 @@ std::vector<ModelBufferUpdate> collect_model_buffer_updates(
     const std::vector<WeightOptimizerSpec>& weight_specs) {
   std::vector<ModelBufferUpdate> updates;
   for (const auto& op : program.ops) {
-    if (op.type != OP_BATCHNORM) {
+    const bool spatial = op.type == OP_SPATIAL_EMA;
+    if (op.type != OP_BATCHNORM && !spatial) {
       continue;
     }
-    if (op.n_inputs != 5 || op.n_outputs != 3) {
-      throw std::runtime_error("invalid OP_BATCHNORM buffer-update contract");
+    if (spatial ? ((op.n_inputs != 4 && op.n_inputs != 6) || op.n_outputs != 2)
+                : (op.n_inputs != 5 || op.n_outputs != 3)) {
+      throw std::runtime_error("invalid batch normalization buffer-update contract");
     }
-    const std::pair<int, int> mappings[] = {{3, 1}, {4, 2}};
-    for (const auto& mapping : mappings) {
+    for (int i = 0; i < 2; ++i) {
       auto weight_index = parse_weight_input_name(
-          op.inputs[mapping.first],
+          op.inputs[(spatial ? 0 : 3) + i],
           weight_specs.size());
       if (!weight_index.has_value()) {
         throw std::runtime_error("OP_BATCHNORM running statistic must be a model weight buffer");
@@ -1743,9 +1744,15 @@ std::vector<ModelBufferUpdate> collect_model_buffer_updates(
       if (!weight_specs[*weight_index].frozen) {
         throw std::runtime_error("OP_BATCHNORM running statistic is not marked frozen");
       }
+      if (spatial) {
+        for (const auto& update : updates) {
+          if (update.weight_index == *weight_index)
+            throw std::runtime_error("duplicate spatial statistic writer");
+        }
+      }
       updates.push_back(ModelBufferUpdate{
           *weight_index,
-          op.outputs[mapping.second],
+          op.outputs[(spatial ? 0 : 1) + i],
       });
     }
   }

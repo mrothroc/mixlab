@@ -99,18 +99,45 @@ func TestPairedGridNativeGradients(t *testing.T) {
 }
 
 func TestPairedGridTrainingResumePredict(t *testing.T) {
+	testPairedGridReplay(t, pairedExample)
+}
+
+const encoderExample = "../examples/grid_paired_encoder_tiny.json"
+
+func TestGridEncoderTrainingResumePredict(t *testing.T) {
+	testPairedGridReplay(t, encoderExample)
+}
+
+func testPairedGridReplay(t *testing.T, file string) {
+	t.Helper()
 	if !mlxAvailable() {
 		t.Skip("MLX required")
 	}
 	fit, predict := preparePairedExample(t)
-	cfg := pairedExampleConfig(t)
+	cfg, err := LoadArchConfig(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	fullDir, resumeDir := filepath.Join(dir, "full"), filepath.Join(dir, "resumed")
 	opts := TrainOptions{CheckpointDir: fullDir, CheckpointEvery: 2, ValEvery: 6}
 	t.Setenv(gridMemoryPreflightEnv, "1")
-	full, err := runGridTrain(cfg, fit, opts)
+	firstEval := -1
+	full, err := runGridTrainWithHooks(cfg, fit, opts, gridTrainHooks{evaluate: func(cfg *ArchConfig, tr GPUTrainer, d *data.GridDataset) (gridMetrics, error) {
+		if firstEval < 0 {
+			stats, e := readOptimizerStats(tr)
+			if e != nil {
+				return gridMetrics{}, e
+			}
+			firstEval = int(stats.CommittedSteps)
+		}
+		return evaluateGridDataset(cfg, tr, d)
+	}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if file == encoderExample && firstEval != 1 || file == pairedExample && firstEval != 0 {
+		t.Fatal("first validation after", firstEval, "updates")
 	}
 	if !full.HasValLoss || math.Abs(full.FirstLoss-math.Ln2) > 1e-5 || !(full.LastValLoss > 0 && full.LastValLoss < math.Ln2 && full.LastLoss < full.FirstLoss) {
 		t.Fatal(full)
@@ -162,12 +189,28 @@ func TestPairedGridTrainingResumePredict(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(wa, wb) {
 		t.Fatal("model replay mismatch", err)
 	}
+	if file == encoderExample {
+		if len(wa) != 7 || len(sa.Trainer.Tensors) != 10 {
+			t.Fatal("unexpected model or optimizer count", len(wa), len(sa.Trainer.Tensors))
+		}
+		seen := map[[2]int]bool{}
+		for _, s := range sa.Trainer.Tensors {
+			id := [2]int{s.WeightIndex, int(s.Kind)}
+			if shapes[s.WeightIndex].IsBuffer || seen[id] {
+				t.Fatal("buffer or duplicate optimizer slot", id)
+			}
+			seen[id] = true
+		}
+		if wa[5][0] <= 0 || wa[5][1] <= 0 {
+			t.Fatal("missing running sigma", wa[5])
+		}
+	}
 	cfg.InputAdapter.Height++
 	if _, _, err = loadGridWeights(best, cfg, shapes, nil); err == nil || !strings.Contains(err.Error(), "layout") {
 		t.Fatal("changed layout", err)
 	}
 	for _, name := range []string{"a", "b"} {
-		if err = RunPredictGrid(PredictGridOptions{ConfigPath: pairedExample, SafetensorsLoad: best, Input: predict, Output: filepath.Join(dir, name)}); err != nil {
+		if err = RunPredictGrid(PredictGridOptions{ConfigPath: file, SafetensorsLoad: best, Input: predict, Output: filepath.Join(dir, name)}); err != nil {
 			t.Fatal(err)
 		}
 	}

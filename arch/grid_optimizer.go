@@ -27,6 +27,7 @@ func resolveGridKernelMetadata(cfg *ArchConfig, metas []WeightMeta) error {
 		indices[w.Name] = i
 	}
 	matched := map[string]bool{}
+	groups := map[int]int{}
 	for _, op := range spec.Ops {
 		layout := ""
 		switch op.Op {
@@ -45,6 +46,14 @@ func resolveGridKernelMetadata(cfg *ArchConfig, metas []WeightMeta) error {
 			continue
 		}
 		m := &metas[i]
+		params, err := convolutionParameters(op)
+		if err != nil {
+			return err
+		}
+		if old := groups[i]; old != 0 && (old != params.Groups || old > 1 && m.KernelLayout != layout) {
+			return fmt.Errorf("shared grid kernel %q has conflicting group layouts", m.Name)
+		}
+		groups[i] = params.Groups
 		if m.KernelLayout != "" && (m.KernelLayout != layout || m.MuonExcluded != excluded[op.Output]) {
 			if cfg.Training.UsesMuon() {
 				return fmt.Errorf("shared grid kernel %q has conflicting layouts or muon_exclude policies", m.Name)

@@ -29,8 +29,8 @@ func GridConvolutionDiagnostics(cfg *ArchConfig) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			result = append(result, fmt.Sprintf("%s.%s op=%s input=%v weight=%v output=%v stride=%s padding=%s dilation=%s",
-				cfg.Blocks[0].Name, op.Output, op.Op, shapes[op.Inputs[0]], shapes[op.Inputs[1]], s, params.Stride, params.Padding, params.Dilation))
+			result = append(result, fmt.Sprintf("%s.%s op=%s input=%v weight=%v output=%v stride=%s padding=%s dilation=%s groups=%d",
+				cfg.Blocks[0].Name, op.Output, op.Op, shapes[op.Inputs[0]], shapes[op.Inputs[1]], s, params.Stride, params.Padding, params.Dilation, params.Groups))
 		}
 	}
 	return result, nil

@@ -57,11 +57,16 @@ func runCount(configPath string) error {
 		if err != nil {
 			return err
 		}
-		var active int64
+		var active, buffers int64
 		for _, s := range shapes {
-			if !s.Frozen {
+			if s.IsBuffer {
+				buffers += int64(shapeProduct(s.Shape))
+			} else if !s.Frozen {
 				active += int64(shapeProduct(s.Shape))
 			}
+		}
+		if buffers > 0 {
+			fmt.Printf("Running statistic scalars: %d\n", buffers)
 		}
 		fmt.Printf("Selected-output trainable parameters: %d\nTraining step FLOPs: unavailable (convolution backward is backend-dependent)\n", active)
 		return nil

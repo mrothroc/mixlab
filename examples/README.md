@@ -8,6 +8,8 @@ support JSONC comments (`//`) for inline documentation.
 [`grid_paired_tiny.json`](grid_paired_tiny.json) learns a binary response
 map from two unequal images. Use the [NumPy data generator](grid_paired_data.py)
 and [paired-grid walkthrough](../docs/paired-grids.md) for train, resume and label-free prediction.
+[`grid_paired_encoder_tiny.json`](grid_paired_encoder_tiny.json) uses the same
+data with a shared convolution and [spatial BatchNorm](../docs/paired-grids.md#shared-encoders).
 
 [`grid_vectors_tiny.json`](grid_vectors_tiny.json) combines a one-pixel map with
 a per-record scalar (`input_adapter.vector_dim: 1`). Prepare aligned float32

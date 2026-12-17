@@ -8,13 +8,7 @@ func estimateGridFLOPs(cfg *ArchConfig) FLOPsEstimate {
 	if err != nil {
 		return est
 	}
-	for _, m := range metas {
-		n := int64(1)
-		for _, d := range m.Shape {
-			n *= int64(d)
-		}
-		est.ParamCount += n
-	}
+	est.ParamCount = countWeightMetaElements(metas)
 	est.ExpandedParamCount = est.ParamCount
 	shapes := gridInputShapes(cfg)
 	for _, w := range cfg.Blocks[0].Weights {
@@ -50,6 +44,8 @@ func estimateGridFLOPs(cfg *ArchConfig) FLOPsEstimate {
 			// Four weighted samples and three additions per output value.
 			// Coordinate trig/index generation and scatter costs are not modeled.
 			est.ForwardFLOPs += 7 * n
+		case "spatial_batch_norm":
+			est.ForwardFLOPs += 9*n + 2*int64(s[3])
 		case "group_norm":
 			// Mean, centering, square/variance, normalization and affine;
 			// epsilon and reciprocal-square-root once per sample/group.

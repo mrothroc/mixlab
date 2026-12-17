@@ -56,6 +56,7 @@ func TestGridSpatialPyTorchForwardBackward(t *testing.T) {
 	}
 	fixtures.Cases = append(fixtures.Cases, extra.Cases...)
 	fixtures.Cases = append(fixtures.Cases, gridPoolCPUFixtures()...)
+	fixtures.Cases = append(fixtures.Cases, gridGroupedConvFixtures()...)
 	fixtures.Cases = append(fixtures.Cases, gridConvTransposeCPUFixtures()...)
 	runGridReferenceCases(t, fixtures.Cases)
 }

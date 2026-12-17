@@ -23,6 +23,24 @@ func TestGridRecoveryFailedStepExactResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testGridFailureReplay(t, manifest, cfg)
+}
+
+func TestGridEncoderFailureReplay(t *testing.T) {
+	if !mlxAvailable() {
+		t.Skip("MLX required")
+	}
+	t.Setenv(gridMemoryPreflightEnv, "0")
+	manifest, _ := preparePairedExample(t)
+	cfg, err := LoadArchConfig(encoderExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testGridFailureReplay(t, manifest, cfg)
+}
+
+func testGridFailureReplay(t *testing.T, manifest string, cfg *ArchConfig) {
+	t.Helper()
 	cfg.Training.Steps = 6
 	controlDir := t.TempDir()
 	control, err := runGridTrain(cfg, manifest, TrainOptions{CheckpointDir: controlDir, CheckpointEvery: 2, ValEvery: 2})

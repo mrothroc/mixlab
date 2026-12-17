@@ -314,10 +314,11 @@ sampler and losses. These checks do not establish the reported several-run,
 
 ## Dense Grid Pooling
 
-`max_pool2d` keeps first-maximum tie gradients using a detached selection mask
-and reduction, avoiding the scatter backward of an indexed gather. A 1x1 pool
-is an identity. This uses ordinary MLX operations, not a backend-specific kernel.
-The spatial PyTorch fixtures cover forward values and gradients, including ties.
+With equal kernel and stride, `max_pool2d` keeps first-maximum tie gradients
+using a detached selection mask and reduction. With different strides it
+compares strided slices across width then height; the backward sums overlapping
+contributions. A 1x1 pool with stride 1 is an identity. Both paths use ordinary
+MLX operations. Independent scalar fixtures check values and gradients on ties.
 
 For a repeatable full-resolution training-step benchmark:
 

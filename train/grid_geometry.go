@@ -1,7 +1,10 @@
 package train
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"sort"
 
 	"github.com/mrothroc/mixlab/arch"
 	"github.com/mrothroc/mixlab/data"
@@ -49,7 +52,17 @@ func pairedGridSignature(cfg *ArchConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("v1:%dx%dx%d+%dx%dx%d->%dx%dx%d:%s", g.Channels, g.Height, g.Width, g.PairedChannels, g.PairedHeight, g.PairedWidth, g.TargetChannels, g.TargetHeight, g.TargetWidth, cfg.DenseRegression.Loss), nil
+	sig := fmt.Sprintf("v1:%dx%dx%d+%dx%dx%d->%dx%dx%d:%s", g.Channels, g.Height, g.Width, g.PairedChannels, g.PairedHeight, g.PairedWidth, g.TargetChannels, g.TargetHeight, g.TargetWidth, cfg.DenseRegression.Loss)
+	// Bind roles, not declaration/branch order. Mean and sigma have identical shapes.
+	if norms := cfg.GridSpatialNorms(); len(norms) > 0 {
+		sort.Slice(norms, func(i, j int) bool { return norms[i].Mean < norms[j].Mean })
+		b, err := json.Marshal(norms)
+		if err != nil {
+			return "", err
+		}
+		sig += fmt.Sprintf(":spatial_bn_v1:%x", sha256.Sum256(b))
+	}
+	return sig, nil
 }
 
 func checkGridTrainingBatch(b data.GridBatch) error {

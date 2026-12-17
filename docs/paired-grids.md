@@ -73,6 +73,42 @@ aligned images: no vector inputs, D4, normalization metadata or `metric_scale`.
 Use native checkpoints. Loading checks both input shapes, response shape
 and loss as well as the usual weight inventory. No HF or Torch state export.
 
+## Shared encoders
+
+To train a shared encoder on the same data, set
+`cfg=examples/grid_paired_encoder_tiny.json` in the walkthrough and use a
+fresh checkpoint directory. The [encoder example](../examples/grid_paired_encoder_tiny.json)
+applies one learned convolution to both images, normalizes each branch, adds
+aligned features and projects them to logits. The two convolutions refer to
+the same kernel and bias. Both contribute gradients, but each parameter is
+stored and optimized once. For grouped kernels and overlapping pooling see
+the [grid operator table](dense-grid.md).
+
+Declare four channel vectors of shape `[C]` and use them in this order:
+
+```json
+{"op":"spatial_batch_norm","inputs":["ax","gamma","beta","mean","sigma"],
+ "output":"nx","params":{"rate":0.05}}
+```
+
+- Gamma starts at one; beta, running mean and running sigma start at zero.
+  Omit explicit initializers. Reuse all four names with the same rate on
+  the other branch. A single use, including after merging branches, is also
+  valid. Use separate vectors for independent layers.
+- Training computes each branch's channel mean and sigma
+  (`sqrt(population variance + 1e-5)`) over real records and spatial positions.
+  Padding is excluded; a real pair with zero loss weights still participates.
+  Gradients flow through these batch statistics.
+- After a successful update each buffer becomes
+  `(1-rate)*old + rate*observation`, with `0 < rate <= 1` (default 0.05).
+  Shared layers average the two observations equally, regardless of image area.
+  Buffers are checkpointed, not optimizer parameters.
+- Validation and prediction use the saved mean and sigma directly. Fresh
+  training waits for the first committed observation before validation.
+  Prediction rejects a missing or nonpositive sigma. Resume restores the
+  running values; loading checks their logical roles as well as their shapes.
+  These semantics are separate from classification BatchNorm.
+
 ## Data and storage
 
 Paths are relative to the source JSON. All splits share one geometry and

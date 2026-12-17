@@ -261,6 +261,9 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 	for n := range metas {
 		metas[n].Frozen = !needed[weightName(n)]
 	}
+	if err := bindSpatialNorms(cfg, p, metas, supervised); err != nil {
+		return nil, nil, err
+	}
 	if err := resolveGridTrainableWeights(metas, cfg.Training); err != nil {
 		return nil, nil, err
 	}
@@ -345,6 +348,8 @@ func gridOpShape(op OpSpec, shapes map[string][]int, fanIn map[string]int) ([]in
 		return gridReshape(op, inputs, shapes["x"][0])
 	case "group_norm":
 		return groupNormShape(op, inputs)
+	case "spatial_batch_norm":
+		return spatialNormShape(op, inputs)
 	case "conv2d", "conv_transpose2d":
 		if len(inputs) < 2 || len(inputs) > 3 || len(s) != 4 || len(inputs[1]) != 4 {
 			return nil, fmt.Errorf("convolution requires NHWC input, rank-4 weight, optional bias")
@@ -358,7 +363,7 @@ func gridOpShape(op OpSpec, shapes map[string][]int, fanIn map[string]int) ([]in
 		if op.Op == "conv_transpose2d" {
 			cin, cout = w[0], w[3]
 		}
-		if s[3] != cin || w[1] != params.Kernel[0] || w[2] != params.Kernel[1] {
+		if s[3]%params.Groups != 0 || cout%params.Groups != 0 || s[3]/params.Groups != cin || w[1] != params.Kernel[0] || w[2] != params.Kernel[1] {
 			return nil, fmt.Errorf("convolution input/kernel channel mismatch")
 		}
 		if len(inputs) == 3 && !reflect.DeepEqual(inputs[2], []int{cout}) {
@@ -391,11 +396,11 @@ func gridOpShape(op OpSpec, shapes map[string][]int, fanIn map[string]int) ([]in
 		if err != nil {
 			return nil, err
 		}
-		if st != k || p != 0 {
-			return nil, fmt.Errorf("pool requires stride=kernel and padding=0")
+		if p != 0 || s[1] < k || s[2] < k {
+			return nil, fmt.Errorf("pool requires padding=0 and a kernel fitting both spatial axes")
 		}
-		s[1] /= k
-		s[2] /= k
+		s[1] = (s[1]-k)/st + 1
+		s[2] = (s[2]-k)/st + 1
 	case "relu", "stop_gradient":
 		if len(inputs) != 1 || len(op.Params) > 0 {
 			return nil, fmt.Errorf("%s requires one input and no parameters", op.Op)

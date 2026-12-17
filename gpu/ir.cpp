@@ -4179,6 +4179,14 @@ std::unordered_map<std::string, mx::array> ir_interpret_outputs(
         set_out(op, 0, polar_resample(op, get(op, 0), get(op, 1)));
         break;
       }
+      case OP_SPATIAL_BATCH_NORM:
+      case OP_SPATIAL_EMA: {
+        std::vector<mx::array> inputs;
+        for (int i = 0; i < op.n_inputs; ++i) inputs.push_back(get(op, i));
+        auto out = spatial_normalization(op, inputs, training);
+        for (int i = 0; i < op.n_outputs; ++i) set_out(op, i, out.at(i));
+        break;
+      }
       case OP_GROUP_NORM: {
         if (op.n_inputs != 3 || op.n_int_params != 1 || op.n_float_params != 1 ||
             op.int_params[0] <= 0 || !std::isfinite(op.float_params[0]) || op.float_params[0] <= 0) {
@@ -4210,26 +4218,7 @@ std::unordered_map<std::string, mx::array> ir_interpret_outputs(
         break;
       }
       case OP_MAX_POOL2D: {
-        if (op.n_int_params != 3 || op.int_params[0] <= 0 ||
-            op.int_params[1] != op.int_params[0] || op.int_params[2] != 0) {
-          throw std::runtime_error("max_pool2d requires stride=kernel and padding=0");
-        }
-        auto x = get(op,0);
-        if (x.ndim() != 4) throw std::runtime_error("max_pool2d requires NHWC");
-        int k=op.int_params[0], b=x.shape(0), h=x.shape(1)/k, w=x.shape(2)/k, c=x.shape(3);
-        if (h == 0 || w == 0) throw std::runtime_error("max_pool2d kernel exceeds input");
-        if (k == 1) {
-          set_out(op, 0, x);
-          break;
-        }
-        auto cropped=mx::slice(x,{0,0,0,0},{b,h*k,w*k,c});
-        auto windows=mx::reshape(mx::transpose(mx::reshape(cropped,{b,h,k,w,k,c}),{0,1,3,5,2,4}),{b,h,w,c,k*k});
-        // First maximum wins, matching PyTorch even for repeated ReLU zeros.
-        // A detached selection mask avoids gather's expensive scatter VJP.
-        auto maxima = mx::equal(windows, mx::max(windows, 4, true));
-        auto first = mx::stop_gradient(mx::logical_and(
-            maxima, mx::equal(mx::cumsum(mx::astype(maxima, mx::int32), 4), mx::array(1))));
-        set_out(op, 0, mx::sum(windows * mx::astype(first, windows.dtype()), 4));
+        set_out(op, 0, spatial_pool(op, get(op, 0)));
         break;
       }
       case OP_CAUSAL_MASK: {
