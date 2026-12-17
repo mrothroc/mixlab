@@ -13,22 +13,21 @@ type gridRecordRef struct {
 
 // GridDataset stores a small record index and at most one open shard/scratch.
 type GridDataset struct {
-	Geometry     GridGeometry
-	DType        string
-	format       string
-	paths        []string
-	records      []gridRecordRef
-	current      *GridShard
-	currentIndex int
-	batch        GridBatch
+	Geometry GridGeometry
+	DType    string
+	format   string
+	paths    []string
+	records  []gridRecordRef
+	reader   *GridBatchReader
+	batch    GridBatch
 }
 
 type GridBatch struct {
-	Vectors                   []float32
-	Inputs, Targets, LossMask []float32
-	IDs                       []string
-	Count, BatchSize          int
-	Geometry                  GridGeometry
+	Vectors, PairedInputs, LossWeights []float32
+	Inputs, Targets, LossMask          []float32
+	IDs                                []string
+	Count, BatchSize                   int
+	Geometry                           GridGeometry
 }
 
 func OpenGridDataset(manifestPath, split string) (*GridDataset, error) {
@@ -51,7 +50,7 @@ func OpenGridDataset(manifestPath, split string) (*GridDataset, error) {
 	if len(paths) != s.Shards {
 		return nil, fmt.Errorf("grid split shard count mismatch")
 	}
-	d := &GridDataset{Geometry: *m.Grid, DType: m.FeatureDType, format: m.ShardFormat, paths: paths, currentIndex: -1}
+	d := &GridDataset{Geometry: *m.Grid, DType: m.FeatureDType, format: m.ShardFormat, paths: paths}
 	seen := map[string]bool{}
 	for n, path := range paths {
 		shard, err := OpenGridShard(path)
@@ -82,12 +81,12 @@ func OpenGridDataset(manifestPath, split string) (*GridDataset, error) {
 
 func (d *GridDataset) Len() int { return len(d.records) }
 func (d *GridDataset) Close() error {
-	if d.current != nil {
-		err := d.current.Close()
-		d.current = nil
-		return err
+	if d.reader == nil {
+		return nil
 	}
-	return nil
+	err := d.reader.Close()
+	d.reader = nil
+	return err
 }
 
 // ReadBatch reuses batch storage; callers must finish consuming it before the
@@ -96,53 +95,24 @@ func (d *GridDataset) ReadBatch(indices []int, batchSize int) (GridBatch, error)
 	if batchSize <= 0 || len(indices) > batchSize || len(indices) == 0 {
 		return GridBatch{}, fmt.Errorf("invalid grid batch size")
 	}
-	g := d.Geometry
-	p := g.Height * g.Width
-	recordElements := int64(p)*int64(g.Channels+2*g.TargetChannels) + int64(g.VectorDim)
-	if recordElements <= 0 || int64(batchSize) > mathMaxGridBatchElements/recordElements {
-		return GridBatch{}, fmt.Errorf("grid batch exceeds element limit")
-	}
 	if d.batch.BatchSize != batchSize {
-		var err error
-		d.batch, err = NewGridBatch(g, batchSize)
+		b, err := NewGridBatch(d.Geometry, batchSize)
 		if err != nil {
 			return GridBatch{}, err
 		}
+		d.batch = b
 	}
-	b := &d.batch
-	clear(b.Inputs)
-	clear(b.Targets)
-	clear(b.LossMask)
-	clear(b.IDs)
-	clear(b.Vectors)
-	b.Count = len(indices)
-	for row, index := range indices {
-		if index < 0 || index >= len(d.records) {
-			return GridBatch{}, fmt.Errorf("grid index out of range")
-		}
-		r := d.records[index]
-		if r.shard != d.currentIndex || d.current == nil {
-			if err := d.Close(); err != nil {
-				return GridBatch{}, err
-			}
-			s, err := OpenGridShard(d.paths[r.shard])
-			if err != nil {
-				return GridBatch{}, err
-			}
-			d.current = s
-			d.currentIndex = r.shard
-		}
-		xN, yN := p*g.Channels, p*g.TargetChannels
-		if err := d.checkShard(d.current); err != nil {
+	if d.reader == nil {
+		r, err := NewGridBatchReader(d, 1)
+		if err != nil {
 			return GridBatch{}, err
 		}
-		if err := d.current.ReadNHWCWithVectors(r.index, b.Inputs[row*xN:(row+1)*xN], b.Targets[row*yN:(row+1)*yN], b.LossMask[row*yN:(row+1)*yN], b.Vectors[row*g.VectorDim:(row+1)*g.VectorDim]); err != nil {
-			return GridBatch{}, fmt.Errorf("grid record %q: %w", r.id, err)
-		}
-		b.IDs[row] = r.id
+		d.reader = r
 	}
-	padGridVectors(b)
-	return *b, nil
+	if err := d.reader.ReadInto(indices, &d.batch); err != nil {
+		return GridBatch{}, err
+	}
+	return d.batch, nil
 }
 
 // Includes input, target and broadcast mask buffers (at most 1 GiB total).

@@ -12,7 +12,16 @@ func makeGridInputs(decls []arch.TensorDecl, b *data.GridBatch, checks ...arch.P
 	if b == nil {
 		return nil, fmt.Errorf("grid program requires a grid batch")
 	}
-	values := map[string][]float32{"grid": b.Inputs, "grid_targets": b.Targets, "grid_loss_mask": b.LossMask, "grid_vectors": b.Vectors}
+	values := map[string][]float32{
+		"grid": b.Inputs, "grid_targets": b.Targets, "grid_loss_mask": b.LossMask, "grid_vectors": b.Vectors,
+		"grid_paired": b.PairedInputs, "grid_loss_weights": b.LossWeights,
+	}
+	if b.Geometry.Paired() {
+		if b.Count <= 0 || b.Count > b.BatchSize {
+			return nil, fmt.Errorf("invalid paired grid record count %d", b.Count)
+		}
+		values["grid_record_count"] = []float32{float32(b.Count)}
+	}
 	inputs := make([]gpu.TensorInput, 0, len(decls))
 	for _, d := range decls {
 		v, ok := values[d.Name]

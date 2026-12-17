@@ -5,6 +5,10 @@ support JSONC comments (`//`) for inline documentation.
 
 ## Dense Grids
 
+[`grid_paired_tiny.json`](grid_paired_tiny.json) learns a binary response
+map from two unequal images. Use the [NumPy data generator](grid_paired_data.py)
+and [paired-grid walkthrough](../docs/paired-grids.md) for train, resume and label-free prediction.
+
 [`grid_vectors_tiny.json`](grid_vectors_tiny.json) combines a one-pixel map with
 a per-record scalar (`input_adapter.vector_dim: 1`). Prepare aligned float32
 `vectors` arrays for every split; see [per-record vectors](../docs/dense-grid.md#per-record-vectors).

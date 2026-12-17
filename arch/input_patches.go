@@ -6,11 +6,7 @@ import (
 	"strings"
 )
 
-type PatchImageSpec struct {
-	Height   int `json:"height"`
-	Width    int `json:"width"`
-	Channels int `json:"channels"`
-}
+type PatchImageSpec = ImageShapeSpec
 
 type PatchAugmentSpec struct {
 	HFlip         bool      `json:"hflip,omitempty"`

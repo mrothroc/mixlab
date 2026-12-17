@@ -68,6 +68,13 @@ func exportSafetensorsWithMetadata(path string, cfg *ArchConfig, shapes []Weight
 		}
 		meta["logical_weights"] = string(b)
 		meta["task"] = "dense_regression"
+		sig, err := pairedGridSignature(cfg)
+		if err != nil {
+			return err
+		}
+		if sig != "" {
+			meta["paired_grid_layout"] = sig
+		}
 	}
 	for key, value := range extra {
 		if _, exists := meta[key]; exists {

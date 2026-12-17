@@ -23,7 +23,7 @@ func TestGridRecoveryPublicationAndFailure(t *testing.T) {
 	trainer := fakeResumeTrainer{fakeWeightReader: fakeWeightReader{weights: weights}, state: state, spec: spec}
 	sched, steps := buildTrainingScheduler(cfg.Training)
 	schedule, _ := resumeScheduleFrom(cfg.Training, sched, steps)
-	ctx := resumableCheckpointContext{DatasetHash: "synthetic", Schedule: schedule, Grid: snapshotGridRun(sampler, shapes, .5, TrainResult{HasValLoss: true, LastValLoss: .25}, 2, false)}
+	ctx := resumableCheckpointContext{DatasetHash: "synthetic", Schedule: schedule, Grid: snapshotGridRun(sampler, shapes, .5, TrainResult{HasValLoss: true, LastValLoss: .25}, 2, false, false)}
 	ctx.Grid.ValidationPending = true
 	r := newGridRecovery(t.TempDir())
 	write := func(dir string) (string, error) {

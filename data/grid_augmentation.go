@@ -28,6 +28,9 @@ type GridAugmenter struct {
 }
 
 func (a *GridAugmenter) Apply(b GridBatch, seed int64, epoch, occurrence int) error {
+	if b.Geometry.Paired() {
+		return fmt.Errorf("paired grids do not support dihedral augmentation")
+	}
 	if b.Geometry.Height != b.Geometry.Width || b.Geometry.Height <= 0 || b.Count < 0 || b.Count > b.BatchSize || len(b.IDs) < b.Count {
 		return fmt.Errorf("D4 augmentation requires square, valid grid batches")
 	}

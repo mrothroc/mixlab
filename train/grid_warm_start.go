@@ -47,6 +47,13 @@ func loadGridWeights(path string, cfg *ArchConfig, shapes []WeightShape, allowMi
 	if err != nil {
 		return nil, report, err
 	}
+	sig, err := pairedGridSignature(cfg)
+	if err != nil {
+		return nil, report, err
+	}
+	if meta := metadata["paired_grid_layout"]; meta != sig {
+		return nil, report, fmt.Errorf("paired grid checkpoint layout %q does not match model %q", meta, sig)
+	}
 	names := make([]string, len(shapes))
 	for j, s := range shapes {
 		names[j] = s.Name

@@ -12,14 +12,6 @@ import (
 	"github.com/mrothroc/mixlab/data"
 )
 
-func checkGridGeometry(cfg *ArchConfig, g data.GridGeometry, targets bool) error {
-	i := cfg.InputAdapter
-	if g.Channels != i.Channels || g.Height != i.Height || g.Width != i.Width || g.VectorDim != i.VectorDim || (targets && g.TargetChannels != cfg.DenseRegression.TargetChannels) {
-		return fmt.Errorf("grid dataset geometry %+v does not match model", g)
-	}
-	return nil
-}
-
 // The grid driver owns record iteration and pixel metrics; optimizer execution,
 // numerical protection, scheduling and checkpoint serialization remain shared.
 func runGridTrain(cfg *ArchConfig, manifest string, opts TrainOptions) (TrainResult, error) {
@@ -171,7 +163,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	}
 	stopped := false
 	if setup.Loaded != nil {
-		best, stopped, err = restoreGridRunState(setup.Loaded.Manifest, sampler, shapes, batchSize, valEvery, &result)
+		best, stopped, err = restoreGridRunState(setup.Loaded.Manifest, sampler, shapes, batchSize, valEvery, ds.Geometry.Paired(), &result)
 		if err != nil {
 			return result, err
 		}
@@ -197,7 +189,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		if e != nil {
 			return "", e
 		}
-		ctx := resumableCheckpointContext{TrainPattern: manifest, Schedule: schedule, EarlyStop: stopper, DatasetHash: datasetHash, Grid: snapshotGridRun(sampler, shapes, best, result, valEvery, stopped)}
+		ctx := resumableCheckpointContext{TrainPattern: manifest, Schedule: schedule, EarlyStop: stopper, DatasetHash: datasetHash, Grid: snapshotGridRun(sampler, shapes, best, result, valEvery, stopped, ds.Geometry.Paired())}
 		ctx.Grid.ValidationPending = validationPending
 		_, path, e := writeResumableCheckpoint(cfg, trainer, shapes, dir, step, ctx)
 		return path, e
@@ -220,6 +212,17 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		for i := range ids {
 			ids[i] = i
 		}
+		if ds.Geometry.Paired() {
+			// Probe the real next batch, without consuming the replay cursor.
+			probe, e := replayGridSampler(cfg, ds, sampler, setup.StartStep)
+			if e != nil {
+				return result, e
+			}
+			ids, _, _, e = probe.Next(batchSize)
+			if e != nil {
+				return result, e
+			}
+		}
 		b, e := data.NewGridBatch(ds.Geometry, batchSize)
 		if e != nil {
 			return result, e
@@ -235,6 +238,9 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		}
 		if closeErr != nil {
 			return result, closeErr
+		}
+		if e = checkGridTrainingBatch(b); e != nil {
+			return result, e
 		}
 		fmt.Printf("  [%s] %s\n", cfg.Name, gridMemoryDiagnostic("preflight-start", memoryPlan))
 		if e = preflightGridTraining(trainer, shapes, b, setup.StartStep, sched.At(setup.StartStep)); e != nil {
@@ -265,19 +271,20 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			fmt.Printf("  [%s] %s\n", cfg.Name, gridMemoryDiagnostic("validation", memoryPlan))
 		}
 		result.HasValLoss = true
-		result.LastValLoss = metrics.MaskedMSE()
+		result.LastValLoss = metrics.Loss()
 		fmt.Printf("  [%s] validation step=%d %s duration=%s\n", cfg.Name, step, metrics.String(cfg.DenseRegression.EffectiveMetricScale()), time.Since(start).Round(time.Millisecond))
-		if metrics.MaskedRMSE() < best {
-			best = metrics.MaskedRMSE()
+		score := metrics.SelectionScore()
+		if score < best {
+			best = score
 			if e = bestArtifact.save(cfg, trainer, shapes, best); e != nil {
 				return false, e
 			}
 		}
-		stop, reason := stopper.observe(step, metrics.MaskedRMSE())
+		stop, reason := stopper.observe(step, score)
 		if stop {
 			fmt.Printf("  [%s] early stop: %s\n", cfg.Name, reason)
 		}
-		return stop || (cfg.Training.TargetValLoss > 0 && metrics.MaskedRMSE() <= cfg.Training.TargetValLoss), nil
+		return stop || (cfg.Training.TargetValLoss > 0 && score <= cfg.Training.TargetValLoss), nil
 	}
 	finalValidationOnly := setup.Loaded != nil && setup.StartStep == steps
 	// Validate the whole split before any committed update or best selection.
@@ -308,6 +315,9 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		defer func() { _ = loader.Close() }()
 	}
 	fmt.Printf("  [%s] dense regression: records=%d batch_size=%d grid=%dx%dx%d epochs are complete shuffled passes\n", cfg.Name, ds.Len(), batchSize, ds.Geometry.Channels, ds.Geometry.Height, ds.Geometry.Width)
+	if g := ds.Geometry; g.Paired() {
+		fmt.Printf("  [%s] paired_grid=%dx%dx%d response=%dx%d loss=%s\n", cfg.Name, g.PairedChannels, g.PairedHeight, g.PairedWidth, g.TargetHeight, g.TargetWidth, cfg.DenseRegression.Loss)
+	}
 	var frozen []string
 	for _, shape := range shapes {
 		if shape.Frozen {
@@ -323,6 +333,9 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		dataWait := time.Since(waitStart)
 		if e != nil {
 			return result, e
+		}
+		if e = checkGridTrainingBatch(b); e != nil {
+			return result, fmt.Errorf("grid step %d: %w", step, e)
 		}
 		// Only this cursor is checkpointed; the producer may be several batches ahead.
 		_, _, _, e = sampler.Next(batchSize)

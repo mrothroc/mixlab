@@ -23,9 +23,17 @@ const (
 	inputAdapterLowDimLayerNormWarningMaxFeatureDim = 4
 )
 
+// ImageShapeSpec describes fixed image dimensions independent of storage order.
+type ImageShapeSpec struct {
+	Height   int `json:"height"`
+	Width    int `json:"width"`
+	Channels int `json:"channels"`
+}
+
 // InputAdapterSpec selects how model inputs become [B,T,model_dim] hidden
 // states. Omission preserves the historical token embedding path.
 type InputAdapterSpec struct {
+	PairedGrid        *ImageShapeSpec    `json:"paired_grid,omitempty"`
 	VectorPoints      gridpoints.Columns `json:"vector_points,omitempty"`
 	VectorDim         int                `json:"vector_dim,omitempty"`
 	Channels          int                `json:"channels,omitempty"`
@@ -229,6 +237,9 @@ func validateInputAdapter(cfg *ArchConfig, source string) error {
 		return fmt.Errorf("config %q is nil", source)
 	}
 	kind := cfg.EffectiveInputAdapterKind()
+	if cfg.InputAdapter != nil && cfg.InputAdapter.PairedGrid != nil && kind != InputAdapterGrid {
+		return fmt.Errorf("input_adapter.paired_grid requires kind=grid")
+	}
 	if cfg.InputAdapter != nil && cfg.InputAdapter.VectorPoints != nil && kind != InputAdapterGrid {
 		return fmt.Errorf("config %q input_adapter.vector_points is valid only with kind=grid", source)
 	}

@@ -9,11 +9,7 @@ func GridConvolutionDiagnostics(cfg *ArchConfig) ([]string, error) {
 	if cfg == nil || !cfg.GridEnabled() || len(cfg.Blocks) != 1 {
 		return nil, fmt.Errorf("convolution diagnostics require a grid graph")
 	}
-	i := cfg.InputAdapter
-	shapes := map[string][]int{"x": {cfg.Training.BatchSize, i.Height, i.Width, i.Channels}}
-	if i.VectorDim > 0 {
-		shapes["v"] = []int{cfg.Training.BatchSize, i.VectorDim}
-	}
+	shapes := gridInputShapes(cfg)
 	for _, w := range cfg.Blocks[0].Weights {
 		s, err := gridWeightShape(w.Shape, cfg)
 		if err != nil {

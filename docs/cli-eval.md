@@ -333,7 +333,8 @@ Export one batch of hidden states:
 ## Dense Grid Evaluation
 
 For a dense-grid config, `-mode eval -train <manifest> -safetensors-load <file>`
-evaluates the complete `val` split using pooled masked/unmasked RMSE.
+evaluates the complete `val` split using pooled masked/unmasked RMSE or
+[paired-grid weighted BCE](paired-grids.md#reduction-and-prediction).
 `-mode predict-grid` writes model-unit arrays without targets or augmentation.
 See [grid validation](dense-grid.md#loss-validation-and-limits),
 [prediction](dense-grid.md#prediction), and the explicit

@@ -1,0 +1,134 @@
+# Paired grids and binary response maps
+
+Use this native grid task when each example is two aligned images and the
+desired output is a map of binary logits. Each image has a fixed shape, but
+the two shapes and the response size may differ. For continuous regression,
+bit masks or vectors, use the [single-grid workflow](dense-grid.md).
+
+## Run the tiny example
+
+From the checkout, use a Mixlab binary built with MLX for training and
+prediction. The data generator and prepare step need Python 3 with NumPy,
+not PyTorch. Use new output directories.
+
+```bash
+cfg=examples/grid_paired_tiny.json
+python3 examples/grid_paired_data.py pairs-source
+mixlab -mode validate -config "$cfg"
+mixlab -mode count -config "$cfg"
+mixlab -mode optimizer-report -config "$cfg"
+mixlab -mode inspect-contract -config "$cfg"
+
+mixlab -mode prepare -input-format grid -config "$cfg" \
+  -input pairs-source/fit.json -prepare-output-dir fit
+mixlab -mode prepare -input-format grid -config "$cfg" \
+  -input pairs-source/predict.json -prepare-output-dir predict
+
+mixlab -mode arch -config "$cfg" -train fit/mixlab.dataset.json \
+  -checkpoint-dir run -checkpoint-every 2 -val-every 6 \
+  -safetensors final.safetensors
+mixlab -mode eval -config "$cfg" -train fit/mixlab.dataset.json \
+  -safetensors-load final.safetensors
+mixlab -mode predict-grid -config "$cfg" -grid-in predict/mixlab.dataset.json \
+  -safetensors-load final.safetensors -grid-out maps
+
+# Optional replay from just before the first partial batch
+mixlab -mode arch -config "$cfg" -train fit/mixlab.dataset.json \
+  -resume run/step_000002.resume.json -val-every 6 -safetensors resumed.safetensors
+```
+
+The [example graph](../examples/grid_paired_tiny.json) crops the center of
+a 4x5 image, concatenates a 2x3 image along the channel axis, and learns a
+1x1 convolution with two coefficients. The [generator](../examples/grid_paired_data.py)
+sets the label to 1 where the two values sum to more than zero. Five pixels
+per pair have weight 0.2; the sixth is ignored. With zero initial logits,
+the initial loss is approximately 0.6931. Inspect `maps/predictions.json`
+and the three float32 `[1,2,3]` arrays. Relative to row 0, row 1 changes
+only the first image at one pixel and row 2 only the second at another.
+
+## Model contract
+
+Specify both `input_adapter.paired_grid` and `dense_regression.loss`:
+
+```json
+{
+  "input_adapter": {
+    "kind": "grid", "channels": 1, "height": 4, "width": 5,
+    "paired_grid": {"channels": 1, "height": 2, "width": 3}
+  },
+  "dense_regression": {
+    "output": "net.logits", "target_channels": 1, "loss": "weighted_bce_logits"
+  }
+}
+```
+
+Use one named custom graph, `training.objective: "dense_regression"` and
+`training.batch_size` in pairs. Graph aliases `x` and `z` bind to NHWC
+`grid` and `grid_paired` respectively. Both must reach the selected
+`[B,Hout,Wout,1]` activation. Its shape determines the label and prediction
+geometry. Weight symbols `C`, `IH`, `IW` still refer to `x`. Share weights by
+referring to the same declaration. Batch-axis slices or permutations and
+activation-supplied convolution kernels are not supported. Supply already
+aligned images: no vector inputs, D4, normalization metadata or `metric_scale`.
+Use native checkpoints. Loading checks both input shapes, response shape
+and loss as well as the usual weight inventory. No HF or Torch state export.
+
+## Data and storage
+
+Paths are relative to the source JSON. All splits share one geometry and
+one layout, default `NCHW`. To use channel-last NumPy arrays specify
+`"layout":"NHWC"` for **all** four arrays. Example supervised source:
+
+```json
+{
+  "layout": "NHWC",
+  "records_per_shard": 64,
+  "splits": {
+    "train": {
+      "inputs": "x.npy", "paired_inputs": "z.npy",
+      "targets": "labels.npy", "loss_weights": "weights.npy"
+    }
+  }
+}
+```
+
+Row order defines correspondence. Each split may also reference `ids` and
+`groups` JSON arrays as in [grid prepare](dense-grid.md#prepare). One ID
+covers the whole pair, including labels and weights. Use a **separate**
+source for label-free prediction, e.g.
+`{"splits":{"predict":{"inputs":"x.npy","paired_inputs":"z.npy"}}}` for NCHW.
+
+- Images and binary targets: finite float16 or float32, stored as float32.
+- `train` and `val` require both targets and float32 `loss_weights`, with
+  identical one-channel response shapes. Weights must be finite and
+  nonnegative. To ignore a pixel use weight zero and a valid label (0 or 1).
+  There is no packed `masks` input in this mode.
+- Prepare reads memory-mapped arrays and writes one shard at a time.
+  Budget `4 * (Cx*Hx*Wx + Cz*Hz*Wz + 2*Hout*Wout)` bytes per pair plus
+  1,024 header bytes and ID JSON per shard. Drop the response term for
+  prediction. For example, RGB 255x255 and 127x127 inputs with a 17x17
+  response use 976,160 bytes per supervised pair. Budget separately for
+  source arrays. Try a small split first and inspect the loader's decoded
+  pool and scratch estimates before increasing batch size or prefetch.
+- This is a finite dataset, shuffled and reused each epoch. Mixlab does
+  not resample new crops. Generate any additional pairs externally before
+  preparation. Do not overwrite shards in a run; resume checks data identity.
+
+The little-endian `mixlab_grid_shard_v4` header is 256 uint32 words:
+`20261217, 4, 1, Cx, Hx, Wx, Ct, count, id_json_bytes, 0, 0, Cz, Hz, Wz, Hout, Wout`,
+then zeros. After the UTF-8 ID array each record stores contiguous float32
+CHW planes: x, z, targets, weights. Without supervision Ct, Hout and Wout
+are zero and both response arrays are absent.
+
+## Reduction and prediction
+
+For each logit s, label y and weight w, sum `w * softplus((1-2*y)*s)`
+over all pixels and divide by the number of real pairs. Weights are not
+binarized or renormalized. A zero-weight map still counts as a real pair;
+padding does not. A training batch with no positive weights fails before
+an optimizer update. Evaluation pools the full validation split and rejects
+a split with no positive weights. Best checkpoints, early stopping and
+`target_val_loss` minimize this same BCE, not RMSE.
+
+`predict-grid` emits **raw logits**, one float32 `[1,Hout,Wout]` file per
+real ID. Apply sigmoid externally only if you need probabilities.
