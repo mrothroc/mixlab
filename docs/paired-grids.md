@@ -67,11 +67,50 @@ Use one named custom graph, `training.objective: "dense_regression"` and
 `grid` and `grid_paired` respectively. Both must reach the selected
 `[B,Hout,Wout,1]` activation. Its shape determines the label and prediction
 geometry. Weight symbols `C`, `IH`, `IW` still refer to `x`. Share weights by
-referring to the same declaration. Batch-axis slices or permutations and
-activation-supplied convolution kernels are not supported. Supply already
+referring to the same declaration. Batch-axis slices or permutations are
+not supported. Use declared kernels with `conv2d` and the dedicated
+[`xcorr2d` matcher](#template-matching) for dynamic templates. Supply already
 aligned images: no vector inputs, D4, normalization metadata or `metric_scale`.
 Use native checkpoints. Loading checks both input shapes, response shape
 and loss as well as the usual weight inventory. No HF or Torch state export.
+
+## Template matching
+
+To locate a small pattern inside a larger image, use the same walkthrough
+in a fresh directory, replacing the first two commands with:
+
+```bash
+cfg=examples/grid_matching_tiny.json
+python3 examples/grid_matching_data.py pairs-source
+```
+
+The [tiny matcher](../examples/grid_matching_tiny.json) shares a padded
+3x3 encoder across a 5x6 template and an 11x14 search image. The
+[NumPy fixture](../examples/grid_matching_data.py) puts half the total
+loss weight on the true offset and half on the other 62 offsets combined.
+Each prediction is a raw `[1,7,9]` map. Look for the maximum in the first
+channel. The five expected zero-based (row, column) peaks are (1,5),
+(0,0), (1,5), (6,8) and (4,3). These are top-left offsets, not centers.
+
+```json
+{"op":"xcorr2d","inputs":["zrelu1","xrelu1"],"output":"response"}
+```
+
+Pass the **template first**: an NHWC feature from `z` of shape
+`[B,h,w,C]`, then a search feature from `x` of shape `[B,H,W,C]`.
+Both must come from separate branches before merging. Each output is
+the sum of products between one template and the matching search window
+in the same record, over all pixels and channels. No reversal, padding,
+learned kernel or extra parameters. The template must fit. Stride is one
+feature cell and the FP32 response has shape `[B,H-h+1,W-w+1,1]`.
+Both inputs receive gradients. To normalize the response, use its own
+one-channel `spatial_batch_norm` after the match.
+
+The [five-convolution example](../examples/grid_matching_conv5.json)
+requires its own RGB pairs: 127x127 templates, 255x255 search images
+and 33x33 supervision. Its linear final features are 17x17 and 49x49
+with 32 channels. One response cell advances four input pixels. This
+example demonstrates the graph, not image cropping or a tracking loop.
 
 ## Shared encoders
 

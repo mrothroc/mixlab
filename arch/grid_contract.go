@@ -77,7 +77,7 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 		}
 		polarAxes := len(names) == 4 && names[1] == "angle" && names[2] == "radius"
 		switch op.Op {
-		case "conv2d", "conv_transpose2d", "max_pool2d":
+		case "conv2d", "conv_transpose2d", "max_pool2d", "xcorr2d":
 			if !polarAxes {
 				names = []string{"batch", "height", "width", "channel"}
 			}
@@ -112,7 +112,7 @@ func attachGridContract(p *Program, cfg *ArchConfig, metas []WeightMeta, shapes 
 	// Record the exact detached operations and output selection so validation
 	// catches changes to gradient boundaries and provenance, not just shapes.
 	for _, op := range p.Ops {
-		if op.Code == OpSpatialBatchNorm || op.Code == OpSpatialEMA || op.Code == OpStopGradient || op.Code == OpCartesianToPolar || op.Code == OpPolarToCartesian || (len(op.Outputs) == 1 && op.Outputs[0] == "predictions") {
+		if op.Code == OpXCorr2D || op.Code == OpSpatialBatchNorm || op.Code == OpSpatialEMA || op.Code == OpStopGradient || op.Code == OpCartesianToPolar || op.Code == OpPolarToCartesian || (len(op.Outputs) == 1 && op.Outputs[0] == "predictions") {
 			pc.Ops = append(pc.Ops, contractOpBinding(op))
 		}
 	}

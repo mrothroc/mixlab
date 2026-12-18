@@ -224,6 +224,14 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 		selected = "grid"
 	}
 	p.ScalarMul(selected, 1, "predictions")
+	var sources map[string]int
+	if i.PairedGrid != nil {
+		var err error
+		sources, err = pairedGridSources(p)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	// Reachability is rooted only in the selected output, never in declarations.
 	needed := map[string]bool{"predictions": true}
 	keep := make([]bool, len(p.Ops))
@@ -261,7 +269,7 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 	for n := range metas {
 		metas[n].Frozen = !needed[weightName(n)]
 	}
-	if err := bindSpatialNorms(cfg, p, metas, supervised); err != nil {
+	if err := bindSpatialNorms(cfg, p, metas, supervised, sources); err != nil {
 		return nil, nil, err
 	}
 	if err := resolveGridTrainableWeights(metas, cfg.Training); err != nil {
@@ -350,6 +358,8 @@ func gridOpShape(op OpSpec, shapes map[string][]int, fanIn map[string]int) ([]in
 		return groupNormShape(op, inputs)
 	case "spatial_batch_norm":
 		return spatialNormShape(op, inputs)
+	case "xcorr2d":
+		return gridXCorrShape(op, inputs)
 	case "conv2d", "conv_transpose2d":
 		if len(inputs) < 2 || len(inputs) > 3 || len(s) != 4 || len(inputs[1]) != 4 {
 			return nil, fmt.Errorf("convolution requires NHWC input, rank-4 weight, optional bias")

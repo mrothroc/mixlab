@@ -1320,10 +1320,12 @@ int mlx_ir_eval_program_grads_named_for_output(
     }
     auto loss = compiled_out[0];
 
-    std::vector<mx::array> eval_arrays;
-    eval_arrays.reserve(compiled_out.size());
-    eval_arrays.insert(eval_arrays.end(), compiled_out.begin(), compiled_out.end());
-    mx::eval(eval_arrays);
+    // VJPs can be strided views. The Go readback below expects logical
+    // row-major order, not the backing buffer's physical order.
+    for (size_t i = 1; i < compiled_out.size(); ++i) {
+      compiled_out[i] = mx::contiguous(compiled_out[i]);
+    }
+    mx::eval(compiled_out);
 
     *loss_out = loss.item<float>();
     for (int i = 0; i < n_weights; ++i) {

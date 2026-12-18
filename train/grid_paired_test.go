@@ -26,12 +26,17 @@ func pairedExampleConfig(t *testing.T) *ArchConfig {
 
 func preparePairedExample(t *testing.T) (string, string) {
 	t.Helper()
+	return prepareGridExample(t, "../examples/grid_paired_data.py")
+}
+
+func prepareGridExample(t *testing.T, generator string) (string, string) {
+	t.Helper()
 	if err := exec.Command("python3", "-c", "import numpy").Run(); err != nil {
 		t.Skip("numpy required for grid prepare integration")
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
-	if out, err := exec.Command("python3", "../examples/grid_paired_data.py", src).CombinedOutput(); err != nil {
+	if out, err := exec.Command("python3", generator, src).CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v", out, err)
 	}
 	entry, err := prepareassets.Materialize(t.TempDir())

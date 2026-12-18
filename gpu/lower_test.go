@@ -115,6 +115,7 @@ func TestIRToGPUOpCodeAlignment(t *testing.T) {
 		{"PolarToCartesian", ir.OpPolarToCartesian, OpPolarToCartesian},
 		{"SpatialBatchNorm", ir.OpSpatialBatchNorm, OpSpatialBatchNorm},
 		{"SpatialEMA", ir.OpSpatialEMA, OpSpatialEMA},
+		{"XCorr2D", ir.OpXCorr2D, OpXCorr2D},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

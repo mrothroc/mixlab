@@ -122,6 +122,7 @@ enum OpType {
   OP_POLAR_TO_CARTESIAN = 115,
   OP_SPATIAL_BATCH_NORM = 116,
   OP_SPATIAL_EMA = 117,
+  OP_XCORR2D = 118,
 };
 
 struct IRop {

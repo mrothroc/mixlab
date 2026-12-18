@@ -1,0 +1,40 @@
+{
+  "name": "grid_matching_tiny",
+  "input_adapter": {
+    "kind": "grid", "channels": 1, "height": 11, "width": 14,
+    "paired_grid": {"channels": 1, "height": 5, "width": 6}
+  },
+  "dense_regression": {
+    "output": "net.logits", "target_channels": 1, "loss": "weighted_bce_logits"
+  },
+  "blocks": [{
+    "type": "custom", "name": "net",
+    "weights": [
+      {"name": "k1", "shape": ["4", "3", "3", "1"], "init": {"kind": "pytorch_conv_uniform"}},
+      {"name": "b1", "shape": ["4"], "init": {"kind": "zero"}},
+      {"name": "gain1", "shape": ["4"]},
+      {"name": "offset1", "shape": ["4"]},
+      {"name": "mean1", "shape": ["4"]},
+      {"name": "sigma1", "shape": ["4"]},
+      {"name": "gain_response", "shape": ["1"]},
+      {"name": "offset_response", "shape": ["1"]},
+      {"name": "mean_response", "shape": ["1"]},
+      {"name": "sigma_response", "shape": ["1"]}
+    ],
+    "ops": [
+      {"op": "conv2d", "inputs": ["x", "k1", "b1"], "output": "xconv1", "params": {"kernel": 3, "padding": 1}},
+      {"op": "spatial_batch_norm", "inputs": ["xconv1", "gain1", "offset1", "mean1", "sigma1"], "output": "xbn1"},
+      {"op": "relu", "inputs": ["xbn1"], "output": "xrelu1"},
+      {"op": "conv2d", "inputs": ["z", "k1", "b1"], "output": "zconv1", "params": {"kernel": 3, "padding": 1}},
+      {"op": "spatial_batch_norm", "inputs": ["zconv1", "gain1", "offset1", "mean1", "sigma1"], "output": "zbn1"},
+      {"op": "relu", "inputs": ["zbn1"], "output": "zrelu1"},
+      {"op": "xcorr2d", "inputs": ["zrelu1", "xrelu1"], "output": "response"},
+      {"op": "spatial_batch_norm", "inputs": ["response", "gain_response", "offset_response", "mean_response", "sigma_response"], "output": "logits", "params": {"rate": 0.3}}
+    ]
+  }],
+  "training": {
+    "objective": "dense_regression", "batch_size": 2, "steps": 48, "seed": 42,
+    "warmup_steps": 0, "hold_steps": 0, "lr": 0.03, "optimizer": "adamw", "weight_decay": 0,
+    "compute_dtype": "float32", "allow_tf32": false
+  }
+}

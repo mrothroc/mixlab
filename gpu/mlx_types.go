@@ -109,6 +109,7 @@ const (
 	OpPolarToCartesian     = 115
 	OpSpatialBatchNorm     = 116
 	OpSpatialEMA           = 117
+	OpXCorr2D              = 118
 )
 
 // HandleInput binds an existing GPU array handle to a declared IR input.

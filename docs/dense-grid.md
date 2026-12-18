@@ -84,6 +84,7 @@ Spatial custom operations:
 | `conv_transpose2d` | input, kernel, optional bias | Square kernel `[Cin,K,K,Cout]`; integer `kernel`, `stride`, `padding`; `output_padding` must be 0. No dilation or pairs. |
 | `max_pool2d` | input | Positive integer `kernel` and `stride` (default 1), padding 0. Output per axis: `floor((input-kernel)/stride)+1`. First row-major maximum wins ties; overlapping gradients add. |
 | `spatial_batch_norm` | input, gamma, beta, running mean, running sigma | [Paired grids only](paired-grids.md#shared-encoders). Four declared `[C]` vectors, optional EMA `rate` (default 0.05). |
+| `xcorr2d` | template feature, search feature | [Paired grids only](paired-grids.md#template-matching). Valid per-example cross-correlation, stride one, no weights or parameters. |
 | `pad` | one rank-4 NHWC input | Required `axis1:[before,after]`, `axis2:[before,after]` and `mode:"zero"`, `"edge"` or `"circular"`; no batch/channel padding. |
 | `group_norm` | input, scale, bias | NHWC activation, affine vectors `[C]`; required positive integer `groups` dividing C, optional finite positive `eps` (default `1e-5`). |
 | `concat` | two inputs | `axis:3`; matching batch/height/width. |

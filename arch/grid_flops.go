@@ -51,8 +51,12 @@ func estimateGridFLOPs(cfg *ArchConfig) FLOPsEstimate {
 			// epsilon and reciprocal-square-root once per sample/group.
 			groups, _, _ := groupNormParams(op.Params)
 			est.ForwardFLOPs += 9*n + 2*int64(s[0])*int64(groups)
-		case "conv2d":
-			w := shapes[op.Inputs[1]]
+		case "conv2d", "xcorr2d":
+			kernel := op.Inputs[1]
+			if op.Op == "xcorr2d" {
+				kernel = op.Inputs[0]
+			}
+			w := shapes[kernel]
 			est.ForwardFLOPs += 2 * n * int64(w[1]) * int64(w[2]) * int64(w[3])
 		case "conv_transpose2d":
 			in := shapes[op.Inputs[0]]

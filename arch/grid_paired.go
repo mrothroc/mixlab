@@ -15,6 +15,45 @@ func gridInputShapes(cfg *ArchConfig) map[string][]int {
 	return shapes
 }
 
+func gridXCorrShape(op OpSpec, inputs [][]int) ([]int, error) {
+	if len(inputs) != 2 || len(op.Params) != 0 || len(inputs[0]) != 4 || len(inputs[1]) != 4 {
+		return nil, fmt.Errorf("xcorr2d requires two NHWC features (template, search) and no parameters")
+	}
+	for _, s := range inputs {
+		if _, err := gridSize(s); err != nil {
+			return nil, fmt.Errorf("xcorr2d: %w", err)
+		}
+	}
+	z, x := inputs[0], inputs[1]
+	if z[0] != x[0] || z[3] != x[3] {
+		return nil, fmt.Errorf("xcorr2d requires matching batch and channels, got %v and %v", z, x)
+	}
+	if z[1] > x[1] || z[2] > x[2] {
+		return nil, fmt.Errorf("xcorr2d template %v must fit search %v", z, x)
+	}
+	return []int{x[0], x[1] - z[1] + 1, x[2] - z[2] + 1, 1}, nil
+}
+
+// Keep branch identity even when the two images have identical dimensions.
+// A merge carries both bits and cannot stand in for an individual tower.
+func pairedGridSources(p *Program) (map[string]int, error) {
+	const x, z = 1, 2
+	sources := map[string]int{"grid": x, "grid_paired": z}
+	for _, op := range p.Ops {
+		if op.Code == OpXCorr2D && (sources[op.Inputs[0]] != z || sources[op.Inputs[1]] != x) {
+			return nil, fmt.Errorf("xcorr2d expects a template from z followed by a search feature from x, before any branch merge")
+		}
+		source := 0
+		for _, in := range op.Inputs {
+			source |= sources[in]
+		}
+		for _, out := range op.Outputs {
+			sources[out] = source
+		}
+	}
+	return sources, nil
+}
+
 func validateGridLoss(cfg *ArchConfig, shapes map[string][]int) error {
 	i, task := cfg.InputAdapter, cfg.DenseRegression
 	for name, s := range shapes {

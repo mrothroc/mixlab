@@ -4170,6 +4170,12 @@ std::unordered_map<std::string, mx::array> ir_interpret_outputs(
         set_out(op, 0, spatial_convolution(op, inputs));
         break;
       }
+      case OP_XCORR2D: {
+        if (op.n_inputs != 2 || op.n_outputs != 1 || op.n_int_params || op.n_float_params)
+          throw std::runtime_error("xcorr2d requires template, search and no parameters");
+        set_out(op, 0, spatial_xcorr(get(op, 0), get(op, 1)));
+        break;
+      }
       case OP_SPATIAL_PAD: {
         set_out(op, 0, spatial_pad(op, get(op, 0)));
         break;
