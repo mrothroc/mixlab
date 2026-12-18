@@ -70,14 +70,23 @@ RUN python3 /tmp/test_mlx_conv_weight_tiles.py --source /opt/mlx/mlx/primitives.
     && python3 /tmp/test_mlx_conv_weight_tiles.py --source /opt/mlx/mlx/primitives.cpp
 ENV MIXLAB_MLX_CONV_WEIGHT_TILES=1
 
-# Missing strict cuDNN plans must reach MLX's existing FP32 GEMM fallback.
+# Exclude nondeterministic strict FP32 plans and retain the GEMM fallback.
 COPY docker/patches/mlx-cuda-conv-plan-fallback.patch /tmp/mlx-cuda-conv-plan-fallback.patch
 COPY docker/test_mlx_conv_fallback.py /tmp/test_mlx_conv_fallback.py
 RUN python3 /tmp/test_mlx_conv_fallback.py --source /opt/mlx/mlx/backend/cuda/conv.cpp --expect-broken \
     && git -C /opt/mlx apply --check /tmp/mlx-cuda-conv-plan-fallback.patch \
     && git -C /opt/mlx apply /tmp/mlx-cuda-conv-plan-fallback.patch \
     && python3 /tmp/test_mlx_conv_fallback.py --source /opt/mlx/mlx/backend/cuda/conv.cpp
-ENV MIXLAB_MLX_CUDA_CONV_PLAN_FIX=1
+ENV MIXLAB_MLX_CUDA_CONV_PLAN_FIX=2
+
+# Retain aligned CUDA workspaces without narrowing byte counts to signed int.
+COPY docker/patches/mlx-cuda-workspace.patch /tmp/mlx-cuda-workspace.patch
+COPY docker/test_mlx_workspace.py /tmp/test_mlx_workspace.py
+RUN python3 /tmp/test_mlx_workspace.py --source /opt/mlx/mlx/backend/cuda/utils.cpp --expect-broken \
+    && git -C /opt/mlx apply --check /tmp/mlx-cuda-workspace.patch \
+    && git -C /opt/mlx apply /tmp/mlx-cuda-workspace.patch \
+    && python3 /tmp/test_mlx_workspace.py --source /opt/mlx/mlx/backend/cuda/utils.cpp
+ENV MIXLAB_MLX_CUDA_WORKSPACE_FIX=1
 
 # Bound the logical cache and reclaim completed pool frees before retrying OOM.
 # Exercise the pinned methods without CUDA before/after applying the patch.

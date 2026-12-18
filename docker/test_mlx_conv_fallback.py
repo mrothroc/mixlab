@@ -4,9 +4,9 @@ Numerical/fallback execution acceptance is in test_mlx_dilated_conv.cpp.
 """
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 
 def main():
@@ -15,15 +15,14 @@ def main():
     parser.add_argument('--expect-broken', action='store_true')
     args = parser.parse_args()
     source = args.source.read_text()
-    if 'auto status = graph.build();' in source:
-        start = source.index('auto status = graph.build();')
-    else:
-        start = source.index('CHECK_CUDNN_ERROR(graph.build());')
+    start = source.index('graph.deselect_numeric_notes(')
     body = source[start:source.index('return graph;', start)]
     header = r'''
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 namespace fe {
+enum class NumericalNote_t { DOWN_CONVERT_INPUTS, TENSOR_CORE, NONDETERMINISTIC };
 enum class error_code_t { OK, GRAPH_NOT_SUPPORTED,
  GRAPH_EXECUTION_PLAN_CREATION_FAILED, GRAPH_EXECUTION_FAILED, CUDA_API_FAILED };
 }
@@ -33,8 +32,16 @@ void check(Status s) { if (s.code != Code::OK) throw std::runtime_error("fatal")
 #define CHECK_CUDNN_ERROR(s) check(s)
 namespace env { bool tf32; bool enable_tf32() { return tf32; } }
 enum Dtype { float32, float16 };
-struct Graph { Status status; Status build() { return status; } };
-std::optional<int> decide(Dtype dtype, Graph graph) {
+struct Graph {
+  Status status;
+  bool excluded[3] = {};
+  void deselect_numeric_notes(std::initializer_list<fe::NumericalNote_t> notes) {
+    for (auto note : notes) excluded[static_cast<int>(note)] = true;
+  }
+  bool rejects(fe::NumericalNote_t note) const { return excluded[static_cast<int>(note)]; }
+  Status build() { return status; }
+};
+std::optional<int> decide(Dtype dtype, Graph& graph) {
 '''
     main_source = r'''
  return 1;
@@ -46,10 +53,16 @@ int main(int argc, char**) {
   for (auto code : {Code::OK, Code::GRAPH_NOT_SUPPORTED,
        Code::GRAPH_EXECUTION_PLAN_CREATION_FAILED, Code::GRAPH_EXECUTION_FAILED,
        Code::CUDA_API_FAILED}) {
-   bool fallback = !broken && dtype == float32 && !tf32 &&
+   bool strict = dtype == float32 && !tf32;
+   bool fallback = !broken && strict &&
       (code == Code::GRAPH_NOT_SUPPORTED || code == Code::GRAPH_EXECUTION_PLAN_CREATION_FAILED);
    try {
-    auto result = decide(dtype,Graph{Status{code}});
+    Graph graph{Status{code}};
+    auto result = decide(dtype,graph);
+    using Note = fe::NumericalNote_t;
+    if (!graph.rejects(Note::DOWN_CONVERT_INPUTS) ||
+        graph.rejects(Note::TENSOR_CORE) != strict ||
+        graph.rejects(Note::NONDETERMINISTIC) != (!broken && strict)) return 4;
     if (code != Code::OK && !fallback) return 1;
     if (result.has_value() == fallback) return 2;
    } catch (...) { if (code == Code::OK || fallback) return 3; }

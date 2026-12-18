@@ -19,7 +19,10 @@ func TestCUDAImagePinsDistributedCapableMLX(t *testing.T) {
 		"MIXLAB_MLX_CUDA_WORKER_FIX=1",
 		"MIXLAB_MLX_CONV_TRANSPOSE_GRAD_FIX=1",
 		"MIXLAB_MLX_CUDA_ALLOCATOR_FIX=2",
-		"MIXLAB_MLX_CUDA_CONV_PLAN_FIX=1",
+		"MIXLAB_MLX_CUDA_CONV_PLAN_FIX=2",
+		"MIXLAB_MLX_CUDA_WORKSPACE_FIX=1",
+		"git -C /opt/mlx apply --check /tmp/mlx-cuda-workspace.patch",
+		"python3 /tmp/test_mlx_workspace.py --source /opt/mlx/mlx/backend/cuda/utils.cpp --expect-broken",
 		"MIXLAB_MLX_CUDA_JIT_CCCL_FIX=1",
 		"python3 /tmp/test_mlx_jit_cccl.py --source /opt/mlx --expect-broken",
 		"git -C /opt/mlx apply --check /tmp/mlx-cuda-jit-cccl-install-dir.patch",
@@ -54,7 +57,8 @@ func TestCUDAImagePinsDistributedCapableMLX(t *testing.T) {
 		"MIXLAB_MLX_CUDA_WORKER_FIX",
 		"MIXLAB_MLX_CONV_TRANSPOSE_GRAD_FIX",
 		"MIXLAB_MLX_CUDA_ALLOCATOR_FIX",
-		"MIXLAB_MLX_CUDA_CONV_PLAN_FIX",
+		`test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "2"`,
+		`test "${MIXLAB_MLX_CUDA_WORKSPACE_FIX}" = "1"`,
 		`test "${MIXLAB_MLX_CUDA_JIT_CCCL_FIX}" = "1"`,
 		"/tmp/test_mlx_jit_cccl_probe.cpp",
 		"NCCL_LIBRARIES:FILEPATH",
@@ -111,8 +115,11 @@ func TestCUDAImagePinsDistributedCapableMLX(t *testing.T) {
 	if !strings.Contains(app, `test "${MIXLAB_MLX_CUDA_JIT_CCCL_FIX}" = "1"`) {
 		t.Fatal("app image must reject an MLX base whose JIT can fall back to the toolkit's CCCL")
 	}
-	if !strings.Contains(app, `test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "1"`) {
-		t.Fatal("app image must reject an MLX base without strict convolution fallback")
+	if !strings.Contains(app, `test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "2"`) {
+		t.Fatal("app image must require strict convolution fallback and deterministic plan filtering")
+	}
+	if !strings.Contains(app, `test "${MIXLAB_MLX_CUDA_WORKSPACE_FIX}" = "1"`) {
+		t.Fatal("app image must require wide CUDA workspace allocations")
 	}
 	if !strings.Contains(app, `test "${MIXLAB_MLX_CUDA_ALLOCATOR_FIX}" = "2"`) {
 		t.Fatal("app image must reject an MLX CUDA base without allocator reclamation")
@@ -153,6 +160,15 @@ func TestConvolutionWeightTilesBuildContract(t *testing.T) {
 func TestCUDAConvolutionFallbackPatchIsCoveredInCI(t *testing.T) {
 	ci := readRepositoryFile(t, "../.github/workflows/ci.yml")
 	for _, required := range []string{"mlx-cuda-conv-plan-fallback.patch", "test_mlx_conv_fallback.py", pinnedMLXCommit + "/mlx/backend/cuda/conv.cpp"} {
+		if !strings.Contains(ci, required) {
+			t.Errorf("CI missing %s", required)
+		}
+	}
+}
+
+func TestCUDAWorkspacePatchIsCoveredInCI(t *testing.T) {
+	ci := readRepositoryFile(t, "../.github/workflows/ci.yml")
+	for _, required := range []string{"mlx-cuda-workspace.patch", "test_mlx_workspace.py", pinnedMLXCommit + "/mlx/backend/cuda/utils.cpp"} {
 		if !strings.Contains(ci, required) {
 			t.Errorf("CI missing %s", required)
 		}

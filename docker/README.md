@@ -5,14 +5,20 @@ The current CUDA image is built from MLX v0.32.4 and requires NCCL support.
 
 ### Float32 And TF32
 
-The base image carries `MIXLAB_MLX_CUDA_CONV_PLAN_FIX=1`, a build marker (not a
-runtime opt-in). Strict-FP32 cuDNN plan rejection falls back to MLX's existing
-FP32 GEMM convolution; execution and other CUDA errors still propagate. Both
-the architecture tiers and application image reject a base missing this fix.
-Rebuild the base and tiers before publishing an application image with it.
+Strict FP32 excludes cuDNN convolution plans marked nondeterministic so
+backward reductions do not introduce variation during checkpoint replay.
+If no supported plan remains, MLX falls back to FP32 GEMM convolution;
+execution and other CUDA errors still propagate. TF32 selection is unchanged.
 
-`python3 docker/test_mlx_conv_fallback.py --source <mlx>/mlx/backend/cuda/conv.cpp`
-tests plan-result policy without a GPU. On CUDA, run
+The base also keeps CUDA workspace byte counts wide, including for cuDNN
+plans requiring more than 2 GiB. The architecture tiers and application
+check `MIXLAB_MLX_CUDA_CONV_PLAN_FIX=2` and `MIXLAB_MLX_CUDA_WORKSPACE_FIX=1`.
+These are build markers, not runtime switches. Rebuild the base and tiers
+before publishing an application image.
+
+The base and CI run `docker/test_mlx_workspace.py` and
+`docker/test_mlx_conv_fallback.py` on the pinned MLX functions before and
+after patching, without allocating GPU memory. On CUDA, run
 `bash docker/test_mlx_dilated_conv.sh` for forward/input/weight-gradient checks
 against independent FP64 scalar references, followed by:
 

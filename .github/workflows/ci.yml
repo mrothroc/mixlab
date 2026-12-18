@@ -105,7 +105,19 @@ jobs:
           python3 docker/test_mlx_allocator.py --source "$SOURCE"
           python3 docker/test_mlx_allocator_retry.py --source "$SOURCE"
 
-      - name: Test MLX strict convolution fallback patch
+      - name: Test MLX CUDA workspace allocation patch
+        run: |
+          ROOT="$RUNNER_TEMP/mlx-workspace"
+          SOURCE="$ROOT/mlx/backend/cuda/utils.cpp"
+          mkdir -p "$(dirname "$SOURCE")"
+          curl --fail --location --max-time 30 \
+            "https://raw.githubusercontent.com/ml-explore/mlx/36969c094354086e15d2a327a9c50feb20b9cf11/mlx/backend/cuda/utils.cpp" -o "$SOURCE"
+          python3 docker/test_mlx_workspace.py --source "$SOURCE" --expect-broken
+          git -C "$ROOT" apply --check "$GITHUB_WORKSPACE/docker/patches/mlx-cuda-workspace.patch"
+          git -C "$ROOT" apply "$GITHUB_WORKSPACE/docker/patches/mlx-cuda-workspace.patch"
+          python3 docker/test_mlx_workspace.py --source "$SOURCE"
+
+      - name: Test MLX strict convolution plan selection and fallback
         run: |
           ROOT="$RUNNER_TEMP/mlx-conv"
           SOURCE="$ROOT/mlx/backend/cuda/conv.cpp"
