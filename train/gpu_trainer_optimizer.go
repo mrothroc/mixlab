@@ -84,7 +84,7 @@ func buildTrainerOptimizerSpec(cfg *ArchConfig, shapes []WeightShape) (gpu.Train
 	for i, s := range shapes {
 		group := ""
 		view := gpu.MuonMatrixIdentity
-		if cfg.GridEnabled() && len(s.Shape) == 4 {
+		if cfg.GridEnabled() && cfg.Training.GridSGD == nil && len(s.Shape) == 4 {
 			if cfg.Training.UsesMuon() && !s.MuonExcluded {
 				switch s.KernelLayout {
 				case arch.KernelLayoutOHWI:
@@ -108,6 +108,12 @@ func buildTrainerOptimizerSpec(cfg *ArchConfig, shapes []WeightShape) (gpu.Train
 			}
 		}
 		switch s.OptimizerRole {
+		case arch.GridKernelRole, arch.GridConvBiasRole, arch.GridNormScaleRole, arch.GridNormOffsetRole:
+			group = s.OptimizerRole
+			extraGroups[group] = gpu.OptimizerSettings{
+				Name: arch.OptimizerSGDCoupled, LR: s.OptimizerLR,
+				Beta1: cfg.Training.GridSGD.Momentum, WeightDecay: s.OptimizerWeightDecay,
+			}
 		case "s4d_main":
 			group = "s4d_main"
 			extraGroups[group] = groupSettings(float32(cfg.Training.LR))
@@ -120,6 +126,9 @@ func buildTrainerOptimizerSpec(cfg *ArchConfig, shapes []WeightShape) (gpu.Train
 			settings.WeightDecay = s.OptimizerWeightDecay
 			extraGroups[group] = settings
 		case "":
+			if cfg.Training.GridSGD != nil && !s.IsBuffer && !s.Frozen {
+				return gpu.TrainerOptimizerSpec{}, fmt.Errorf("grid_sgd: weight %q has no resolved role", s.Name)
+			}
 		default:
 			return gpu.TrainerOptimizerSpec{}, fmt.Errorf("weight %q has unsupported optimizer role %q", s.Name, s.OptimizerRole)
 		}

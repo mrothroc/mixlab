@@ -14,6 +14,8 @@ For [template matching](../docs/paired-grids.md#template-matching), use
 [`grid_matching_tiny.json`](grid_matching_tiny.json) with [translated patterns](grid_matching_data.py).
 [`grid_matching_conv5.json`](grid_matching_conv5.json) shows a deeper shared
 encoder for separate 127x127 and 255x255 RGB inputs.
+Use [grid_matching_recipe.py](grid_matching_recipe.py) for either matching
+graph with [coupled SGD and epoch decay](../docs/paired-grids.md#coupled-sgd).
 
 [`grid_vectors_tiny.json`](grid_vectors_tiny.json) combines a one-pixel map with
 a per-record scalar (`input_adapter.vector_dim: 1`). Prepare aligned float32

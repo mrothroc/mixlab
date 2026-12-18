@@ -234,7 +234,16 @@ const (
 	OptimizerMuon
 	OptimizerSGD
 	OptimizerLAMB
+	OptimizerSGDCoupled
 )
+
+func (k OptimizerKind) valid() bool {
+	switch k {
+	case OptimizerAdamW, OptimizerMuon, OptimizerSGD, OptimizerLAMB, OptimizerSGDCoupled:
+		return true
+	}
+	return false
+}
 
 type NewtonSchulzVariant int
 

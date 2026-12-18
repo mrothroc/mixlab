@@ -62,6 +62,9 @@ std::vector<mlx_ir::OptimizerGroupConfig> read_optimizer_groups(
       case 3:
         kind = mlx_ir::OptimizerKind::Lamb;
         break;
+      case 4:
+        kind = mlx_ir::OptimizerKind::SGDCoupled;
+        break;
       default:
         throw std::runtime_error("unsupported optimizer kind");
     }

@@ -43,9 +43,13 @@ func prepareResumeRun(cfg *ArchConfig, trainPattern, resumePath string, earlySto
 	if currentDatasetHash != manifest.DatasetHash {
 		return resumeRunSetup{}, fmt.Errorf("training dataset does not match resumable checkpoint (checkpoint=%s current=%s)", manifest.DatasetHash, currentDatasetHash)
 	}
+	expected, epochSchedule := scheduler.(gridEpochSchedule)
 	scheduler, steps, err = schedulerForResume(manifest.Schedule, cfg.Training.TotalSteps())
 	if err != nil {
 		return resumeRunSetup{}, err
+	}
+	if restored, ok := scheduler.(gridEpochSchedule); ok != epochSchedule || restored != expected {
+		return resumeRunSetup{}, fmt.Errorf("checkpoint grid epoch schedule does not match training config")
 	}
 	if err := validateResumeStep(cfg, manifest, steps); err != nil {
 		return resumeRunSetup{}, err

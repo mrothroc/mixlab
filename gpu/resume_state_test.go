@@ -72,6 +72,7 @@ func TestTrainerStateSnapshotRestoreMatchesUninterruptedOptimizerStep(t *testing
 		{name: "normuon", group: OptimizerGroup{Kind: OptimizerMuon, LR: 1e-2, Beta1: 0.9, Beta2: 0.95, Epsilon: 1e-8, BackendSteps: 3, Nesterov: true, MuonNormalization: MuonNormalizationNorMuon}, stateCount: 2},
 		{name: "sgd_momentum", group: OptimizerGroup{Kind: OptimizerSGD, LR: 1e-2, Beta1: 0.9}, stateCount: 1},
 		{name: "sgd_zero_momentum", group: OptimizerGroup{Kind: OptimizerSGD, LR: 1e-2}, stateCount: 1},
+		{name: "sgd_coupled", group: OptimizerGroup{Kind: OptimizerSGDCoupled, LR: 1e-2, Beta1: 0.9}, stateCount: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lockMLXThread(t)

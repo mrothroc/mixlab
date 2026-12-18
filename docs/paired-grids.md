@@ -112,6 +112,96 @@ and 33x33 supervision. Its linear final features are 17x17 and 49x49
 with 32 channels. One response cell advances four input pixels. This
 example demonstrates the graph, not image cropping or a tracking loop.
 
+## Coupled SGD
+
+The [recipe generator](../examples/grid_matching_recipe.py) keeps the
+matching graph intact and sets explicit initialization and training options.
+For a 25-update smoke run use the template-matching walkthrough above,
+replacing the config assignment with:
+
+```bash
+python3 examples/grid_matching_recipe.py --tiny > tiny.json
+cfg=tiny.json
+```
+
+For full-size RGB pairs, prepare with the five-convolution example first,
+then size the update budget from the actual train split:
+
+```bash
+python3 examples/grid_matching_recipe.py --manifest fit/mixlab.dataset.json \
+  --epochs 55 --batch-size 8 > matching.json
+mixlab -mode optimizer-report -config matching.json
+mixlab -mode arch -config matching.json -train fit/mixlab.dataset.json \
+  -checkpoint-dir run -checkpoint-every 500 -safetensors final.safetensors
+```
+
+Size and label the pairs yourself. For balanced binary supervision with
+both classes present, assign half the mass per pair to each class, divided
+equally among that class's pixels. A full supervised pair takes 982,560
+bytes plus indexing: 100,000 pairs need about 98 GB of shards. Replaying
+that set for 55 epochs does **not** produce 55 different crop sets. Storing
+all those views independently would need about 5.4 TB plus source arrays.
+Check storage and crop diversity before committing to a long run.
+
+The recipe initializes OHWI kernels from a zero-mean normal distribution
+with standard deviation `sqrt(2/(Kh*Kw*Cout))`, using the full output
+width even for grouped convolutions. Convolution biases start at zero.
+The following training options are independent of the graph's weight names:
+
+```json
+{
+  "optimizer": "sgd_coupled", "lr": 0.01, "weight_decay": 0.0005,
+  "grad_clip": 0,
+  "grid_sgd": {
+    "momentum": 0.9, "conv_bias_lr_multiplier": 2,
+    "norm_scale_lr_multiplier": 2
+  },
+  "grid_epoch_decay": {"epochs": 50, "final_lr": 0.0001}
+}
+```
+
+For each distinct trainable tensor, accumulate `v = momentum*v + g + decay*w`
+from zero and apply `w -= lr*multiplier*v`. The gradient includes both
+uses of shared weights. Only convolution kernels decay. Kernels and spatial
+BatchNorm offsets use the base LR. Biases and norm scales (including the
+response scale) use their respective multipliers. Tied roles must agree.
+Use no clipping, per-group overrides or Nesterov. Running statistics are
+buffers, never optimized.
+
+The optional epoch schedule also works with other supported paired-grid
+optimizers. It holds one rate for every consumed batch in an epoch,
+including the short last batch. This example decays geometrically from
+0.01 at epoch 1 to 0.0001 at epoch 50, then holds even if training is
+extended. Omit phases, warmup, hold, warmdown, LR schedule steps and
+minimum LR fraction. The generator sets `steps` to the requested passes
+times the rounded-up train batches per pass. Resume restores the sampler,
+schedule, momentum and running statistics; loading only weights does not.
+The grid log numbers epochs from zero, so the first epoch appears as
+`epoch=0`. In a fresh deep model, saved sigmas start at zero and build
+up gradually. Early validation logits and BCE can be very large even
+with finite training loss. Allow the running statistics to settle before
+comparing models or using early stopping.
+
+### Measure matching throughput
+
+Run in a new process with an MLX build environment. This command measures
+the full graph on synthetic pairs without files or a PyTorch dependency:
+
+```bash
+python3 examples/grid_matching_recipe.py --batch-size 8 > bench.json
+MLX_ENABLE_TF32=0 MIXLAB_GRID_BENCH_CONFIG="$PWD/bench.json" \
+  MIXLAB_GRID_BENCH_STEPS=25 go test -tags mlx ./train \
+  -run '^TestGridTrainingBenchmark$' -count=1 -v -timeout 10m
+```
+
+Record the device and config hash from `GRID_BENCHMARK`. The first step
+includes initial compilation. The rate excludes the first five updates,
+then times submission through synchronized loss collection, including
+backpropagation and the optimizer. MLX peak memory includes startup and
+warmup but not host batch storage. For end-to-end rates use the training
+command on prepared shards and compare [loader and wall metrics](dense-grid.md#loader-and-throughput);
+include validation and checkpoint cadence when reporting results.
+
 ## Shared encoders
 
 To train a shared encoder on the same data, set

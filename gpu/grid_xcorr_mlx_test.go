@@ -129,6 +129,26 @@ func TestGridXCorrScoresAndBothAdjoints(t *testing.T) {
 				tol = 2e-4
 			}
 			checkXCorr(t, "scores", got, y, tol)
+			if d.name == "asymmetric" {
+				tr, e := CreateTrainer(gp, handles, TrainerOptimizerSpec{
+					Groups:  []OptimizerGroup{{Kind: OptimizerSGD, LR: .01}},
+					Weights: []WeightOptimizer{{}, {}}, DefaultBaseLR: .01,
+				})
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer TrainerDestroy(tr)
+				if _, e = TrainerComputeMeanSquareGrads(tr, inputs, "scores"); e != nil {
+					t.Fatal(e)
+				}
+				for _, read := range []func(TrainerHandle, string, []int) ([]float32, error){TrainerReadOutput, TrainerReadCachedOutput} {
+					values, err := read(tr, "scores", shape)
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkXCorr(t, "trainer response", values, y, tol)
+				}
+			}
 			_, grads, err := EvalProgramGradientsForOutput(gp, handles, inputs, "dot")
 			if err != nil {
 				t.Fatal(err)

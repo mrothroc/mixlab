@@ -37,8 +37,8 @@ func TestGridTrainingBenchmark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.GridEnabled() || cfg.Training.EffectiveComputeDType() != "float32" || cfg.Training.AllowTF32 == nil || *cfg.Training.AllowTF32 || cfg.Training.Optimizer != "adamw" {
-		t.Fatal("benchmark requires an explicit strict-FP32 AdamW grid config")
+	if !cfg.GridEnabled() || cfg.Training.EffectiveComputeDType() != "float32" || cfg.Training.AllowTF32 == nil || *cfg.Training.AllowTF32 || (cfg.Training.Optimizer != "adamw" && cfg.Training.Optimizer != arch.OptimizerSGDCoupled) {
+		t.Fatal("benchmark requires an explicit strict-FP32 AdamW or coupled SGD grid config")
 	}
 	p, err := arch.BuildGridIRProgram(cfg, true)
 	if err != nil {
@@ -129,10 +129,12 @@ func TestGridTrainingBenchmark(t *testing.T) {
 		report["memory"] = gpu.MemoryStatsSnapshot()
 		tr.CloseTrainer()
 	}()
-	b := gridBenchmarkBatch(cfg)
+	b := gridBenchmarkBatch(t, cfg)
+	report["optimizer"] = cfg.Training.Optimizer
 	trace("trainer_ready", -1)
 	checks := arch.GridPolarInputChecks(p)
 	var samples []float64
+	var measured float64
 	for step := 0; step < steps; step++ {
 		// Vary geometry outside the timed section, defeating record-plan reuse.
 		for n := 0; n < b.BatchSize; n++ {
@@ -153,7 +155,11 @@ func TestGridTrainingBenchmark(t *testing.T) {
 		if !isFiniteLoss(float64(loss)) {
 			fail(fmt.Errorf("step %d nonfinite loss", step))
 		}
+		if step == 0 {
+			report["first_step_seconds"] = seconds
+		}
 		if step >= 5 {
+			measured += seconds
 			samples = append(samples, seconds)
 		}
 		report["completed_steps"] = step + 1
@@ -161,6 +167,14 @@ func TestGridTrainingBenchmark(t *testing.T) {
 		t.Logf("step=%d seconds=%.6f loss=%g", step, seconds, loss)
 		trace("step_complete", step)
 	}
+	stats, err := readOptimizerStats(tr)
+	if err != nil {
+		fail(err)
+	}
+	if int(stats.CommittedSteps) != steps {
+		fail(fmt.Errorf("committed %d of %d updates", stats.CommittedSteps, steps))
+	}
+	report["records_per_second"] = float64(len(samples)*b.BatchSize) / measured
 	report["samples_seconds"], report["median_seconds"], report["status"] = samples, gridBenchmarkMedian(samples), "pass"
 	report["compile_stats"] = formatCompileStats(tr)
 }

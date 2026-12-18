@@ -275,6 +275,11 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 	if err := resolveGridTrainableWeights(metas, cfg.Training); err != nil {
 		return nil, nil, err
 	}
+	if cfg.Training.Optimizer == OptimizerSGDCoupled {
+		if err := bindGridSGDRoles(cfg, metas); err != nil {
+			return nil, nil, err
+		}
+	}
 	p.DeclareOutput("predictions", TensorFloat32, outputShape)
 	if supervised && cfg.DenseRegression.Loss == GridWeightedBCE {
 		emitGridWeightedBCE(p, outputShape)

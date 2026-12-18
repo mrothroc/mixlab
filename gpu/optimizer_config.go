@@ -196,6 +196,8 @@ func optimizerKind(name string) (OptimizerKind, error) {
 		return OptimizerMuon, nil
 	case "sgd":
 		return OptimizerSGD, nil
+	case "sgd_coupled":
+		return OptimizerSGDCoupled, nil
 	case "lamb":
 		return OptimizerLAMB, nil
 	default:

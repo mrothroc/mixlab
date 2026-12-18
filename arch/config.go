@@ -343,6 +343,8 @@ func (e *ExampleFramingSpec) UnmarshalJSON(data []byte) error {
 type TrainingSpec struct {
 	GridAugmentation                  *GridAugmentationSpec        `json:"grid_augmentation,omitempty"`
 	GridLoader                        *GridLoaderSpec              `json:"grid_loader,omitempty"`
+	GridSGD                           *GridSGDSpec                 `json:"grid_sgd,omitempty"`
+	GridEpochDecay                    *GridEpochDecaySpec          `json:"grid_epoch_decay,omitempty"`
 	InitFrom                          string                       `json:"init_from,omitempty"`
 	InitAllowMissing                  []string                     `json:"init_allow_missing,omitempty"`
 	Freeze                            []string                     `json:"freeze,omitempty"`
@@ -435,7 +437,7 @@ type TrainingSpec struct {
 	NewtonSchulzVariant      string   `json:"newton_schulz_variant,omitempty"`
 	MuonNesterov             *bool    `json:"muon_nesterov,omitempty"`
 	MuonExclude              []string `json:"muon_exclude,omitempty"`
-	Optimizer                string   `json:"optimizer,omitempty"` // "muon" (default), "muon_eq_r", "normuon", "adamw", or "lamb"
+	Optimizer                string   `json:"optimizer,omitempty"`
 	ComputeDType             string   `json:"compute_dtype,omitempty"`
 	AllowTF32                *bool    `json:"allow_tf32,omitempty"`
 	QAT                      string   `json:"qat,omitempty"` // "none" (default), "int8", or "int6"

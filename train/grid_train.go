@@ -212,6 +212,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	}
 	if preflight && !stopped && setup.StartStep < steps {
 		ids := make([]int, min(batchSize, ds.Len()))
+		epoch := 0
 		for i := range ids {
 			ids[i] = i
 		}
@@ -221,7 +222,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			if e != nil {
 				return result, e
 			}
-			ids, _, _, e = probe.Next(batchSize)
+			ids, epoch, _, e = probe.Next(batchSize)
 			if e != nil {
 				return result, e
 			}
@@ -246,7 +247,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			return result, e
 		}
 		fmt.Printf("  [%s] %s\n", cfg.Name, gridMemoryDiagnostic("preflight-start", memoryPlan))
-		if e = preflightGridTraining(trainer, shapes, b, setup.StartStep, sched.At(setup.StartStep)); e != nil {
+		if e = preflightGridTraining(trainer, shapes, b, setup.StartStep, gridBatchLR(sched, setup.StartStep, epoch)); e != nil {
 			return result, annotateGridPreflightError(e, cfg, memoryPlan)
 		}
 		fmt.Printf("  [%s] %s (model and optimizer restored)\n", cfg.Name, gridMemoryDiagnostic("preflight-complete", memoryPlan))
@@ -351,7 +352,8 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			return result, e
 		}
 		tick := time.Now()
-		loss, e := stepFn(trainer, objectiveBatch{grid: &b}, batchSize, sched.At(step))
+		lr := gridBatchLR(sched, step, epoch)
+		loss, e := stepFn(trainer, objectiveBatch{grid: &b}, batchSize, lr)
 		if e != nil {
 			return result, fmt.Errorf("grid step %d: %w", step, e)
 		}
@@ -376,11 +378,11 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		timing.observe(b.Count, dataWait, computeTime, time.Since(stepStart), step == setup.StartStep)
 		if step == 0 || (step+1)%logEvery == 0 || step+1 == steps {
 			rate, trainingRate, wallRate, waitPercent := timing.rates(time.Since(start))
-			fmt.Printf("  [%s] step=%d/%d epoch=%d loss=%.7g lr=%g records/s=%.2f train_records/s=%.2f wall_records/s=%.2f data_wait=%.1f%% pixels/s=%.0f\n", cfg.Name, step+1, steps, epoch, float64(loss), sched.At(step), rate, trainingRate, wallRate, waitPercent, rate*float64(ds.Geometry.Height*ds.Geometry.Width))
+			fmt.Printf("  [%s] step=%d/%d epoch=%d loss=%.7g lr=%g records/s=%.2f train_records/s=%.2f wall_records/s=%.2f data_wait=%.1f%% pixels/s=%.0f\n", cfg.Name, step+1, steps, epoch, float64(loss), lr, rate, trainingRate, wallRate, waitPercent, rate*float64(ds.Geometry.Height*ds.Geometry.Width))
 			if opts.telemetry != nil {
 				opts.telemetry.state.update(telemetryUpdate{
 					Model: cfg.Name, Step: step + 1, TotalSteps: steps, Loss: float64(loss), HasLoss: true,
-					ValLoss: result.LastValLoss, HasValLoss: result.HasValLoss, LR: sched.At(step),
+					ValLoss: result.LastValLoss, HasValLoss: result.HasValLoss, LR: lr,
 					Objective: arch.ObjectiveDenseRegression, Elapsed: time.Since(start),
 					Extra:          map[string]float64{"records_per_sec": rate, "train_records_per_sec": trainingRate, "wall_records_per_sec": wallRate, "data_wait_percent": waitPercent, "pixels_per_sec": rate * float64(ds.Geometry.Height*ds.Geometry.Width), "batch_size": float64(batchSize)},
 					OptimizerSteps: stats.CommittedSteps, SkippedOptimizerSteps: stats.SkippedSteps,

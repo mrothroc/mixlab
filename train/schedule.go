@@ -226,6 +226,9 @@ func newPhaseScheduleWithFloor(phases []TrainingPhase, warmdown int, minLRFracti
 }
 
 func buildTrainingScheduler(spec TrainingSpec) (trainingScheduler, int) {
+	if d := spec.GridEpochDecay; d != nil {
+		return gridEpochSchedule{InitialLR: float32(spec.LR), FinalLR: d.FinalLR, Epochs: d.Epochs}, spec.Steps
+	}
 	if spec.EffectiveLRSchedule() == arch.LRScheduleNewBob {
 		return newNewBobSchedule(float32(spec.LR), spec.NewBob), spec.Steps
 	}

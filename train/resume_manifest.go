@@ -27,6 +27,7 @@ type resumeSchedule struct {
 	Kind               string               `json:"kind"`
 	OriginalTotalSteps int                  `json:"original_total_steps"`
 	Standard           *LRSchedule          `json:"standard,omitempty"`
+	GridEpoch          *gridEpochSchedule   `json:"grid_epoch,omitempty"`
 	NewBob             *newBobScheduleState `json:"newbob,omitempty"`
 	Phases             []TrainingPhase      `json:"phases,omitempty"`
 	WarmdownSteps      int                  `json:"warmdown_steps,omitempty"`
@@ -92,6 +93,10 @@ func resumeScheduleFrom(spec TrainingSpec, scheduler trainingScheduler, total in
 		ExtensionPolicy:    "original_then_floor",
 	}
 	switch s := scheduler.(type) {
+	case gridEpochSchedule:
+		out.Kind = gridEpochLog
+		out.GridEpoch = &s
+		out.ExtensionPolicy = "continue_sampler_epoch"
 	case resumedScheduler:
 		// A resumed cosine run replays the schedule saved in its checkpoint,
 		// including the original horizon that the extension policy floors
@@ -128,6 +133,14 @@ func schedulerForResume(saved resumeSchedule, configuredSteps int) (trainingSche
 	}
 	if configuredSteps < saved.OriginalTotalSteps {
 		return nil, 0, fmt.Errorf("configured training steps %d are below checkpoint schedule horizon %d", configuredSteps, saved.OriginalTotalSteps)
+	}
+	if saved.Kind == gridEpochLog {
+		d := saved.GridEpoch
+		if d == nil || d.Epochs < 2 || !(d.FinalLR > 0 && d.InitialLR >= d.FinalLR) ||
+			saved.Standard != nil || saved.NewBob != nil || len(saved.Phases) != 0 {
+			return nil, 0, fmt.Errorf("checkpoint has invalid grid epoch schedule")
+		}
+		return *d, configuredSteps, nil
 	}
 	if saved.Kind == "phases" && configuredSteps != saved.OriginalTotalSteps {
 		return nil, 0, fmt.Errorf("phase-schedule extension is not supported in resumable checkpoint v1; append a separate standard training run or keep total steps at %d", saved.OriginalTotalSteps)

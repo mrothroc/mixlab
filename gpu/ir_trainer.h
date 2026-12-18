@@ -23,6 +23,7 @@ enum class OptimizerKind : uint8_t {
   Muon = 1,
   SGD = 2,
   Lamb = 3,
+  SGDCoupled = 4,
 };
 
 enum class QATMode : uint8_t {
