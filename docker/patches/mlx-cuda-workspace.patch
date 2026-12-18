@@ -1,0 +1,26 @@
+--- a/mlx/backend/cuda/utils.cpp
++++ b/mlx/backend/cuda/utils.cpp
+@@ -7,3 +7,5 @@
+ #include <fmt/format.h>
+ #include <cuda/cmath>
++#include <limits>
++#include <stdexcept>
+ #include <vector>
+@@ -96,5 +98,14 @@
+-  // Ensure workspace is 256-byte aligned.
+-  int nbytes = cuda::ceil_div(workspace_size, 256) * 256;
+-  array workspace(cu::malloc_async(nbytes, encoder), {nbytes}, int8);
++  // A cuDNN workspace can exceed INT_MAX bytes. MLX shape extents are
++  // signed ints, so retain the byte buffer as rows of alignment units.
++  constexpr int alignment = 256;
++  const size_t blocks = 1 + (workspace_size - 1) / alignment;
++  if (blocks > std::numeric_limits<int>::max() ||
++      blocks > std::numeric_limits<size_t>::max() / alignment) {
++    throw std::overflow_error("CUDA workspace exceeds MLX shape limits");
++  }
++  array workspace(
++      cu::malloc_async(blocks * alignment, encoder),
++      {static_cast<int>(blocks), alignment},
++      int8);
+   encoder.add_temporary(workspace);
+   return gpu_ptr<void>(workspace);

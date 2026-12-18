@@ -427,13 +427,16 @@ on CUDA, explicit true conflicts with `NVIDIA_TF32_OVERRIDE=0`.
 ignores it. Environment values must be `0` or `1`. Without a GPU backend, explicit
 values fail at execution, not config parsing.
 
-On CUDA, a strict-FP32 convolution whose cuDNN execution plans are unavailable
-uses MLX's GEMM convolution fallback, including input and weight gradients. It
+On CUDA, Mixlab's strict-FP32 build excludes cuDNN convolution plans marked
+nondeterministic. This can cost throughput but avoids variation in backward
+reductions during replay. It does not guarantee bitwise reproducibility for
+every operation or across devices. If no supported plan remains, MLX uses
+its GEMM convolution fallback, including input and weight gradients. It
 does **not** enable TF32. A `[mlx conv] fallback=gemm` stderr message reports
 the backend operation, input/weight/output shapes, stride, padding, kernel/input
 dilation and reason once per signature (up to 256 distinct signatures). This
-path can be slower and needs an unfolded-input workspace. Successful cuDNN
-plans and Metal execution are unchanged.
+path can be slower and needs an unfolded-input workspace. The plan filter
+does not affect TF32 or Metal execution.
 Strict CUDA setup also prints a `[grid convolution context]` source-name map
 once per run/prediction setup so backend shape signatures can be attributed to
 named graph operations.

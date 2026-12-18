@@ -11,9 +11,14 @@
  
  namespace mlx::core {
  
-@@ -139,10 +143,48 @@
+@@ -138,11 +142,52 @@
+   graph.deselect_numeric_notes({fe::NumericalNote_t::DOWN_CONVERT_INPUTS});
    if (dtype == float32 && !env::enable_tf32()) {
-     graph.deselect_numeric_notes({fe::NumericalNote_t::TENSOR_CORE});
+-    graph.deselect_numeric_notes({fe::NumericalNote_t::TENSOR_CORE});
++    // Nondeterministic backward reductions can change momentum on replay.
++    graph.deselect_numeric_notes({
++        fe::NumericalNote_t::TENSOR_CORE,
++        fe::NumericalNote_t::NONDETERMINISTIC});
    }
 -  CHECK_CUDNN_ERROR(graph.build());
 +  auto status = graph.build();
@@ -61,7 +66,7 @@
  // Transpose from (C_out, H, W, C_in / groups) to (C_in, H, W, C_out / groups).
  array group_transpose(
      const array& x,
-@@ -369,6 +411,13 @@
+@@ -369,6 +414,13 @@
        in = std::move(x);
        wt = std::move(w);
        out = std::move(y);
@@ -75,7 +80,7 @@
        break;
      }
    }
-@@ -388,6 +437,8 @@
+@@ -388,6 +440,8 @@
    }
  
    // Use fallback kernel for settings not supported by cuDNN.

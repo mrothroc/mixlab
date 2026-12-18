@@ -29,7 +29,8 @@ RUN set -x \
     && test "${MIXLAB_MLX_CONV_TRANSPOSE_GRAD_FIX}" = "1" \
     && test "${MIXLAB_MLX_CONV_WEIGHT_TILES}" = "1" \
     && test "${MIXLAB_MLX_CUDA_ALLOCATOR_FIX}" = "2" \
-    && test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "1" \
+    && test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "2" \
+    && test "${MIXLAB_MLX_CUDA_WORKSPACE_FIX}" = "1" \
     && test "${MIXLAB_MLX_CUDA_JIT_CCCL_FIX}" = "1" \
     && test "${MIXLAB_MLX_BUILD_COMMIT}" = "${MLX_COMMIT}" \
     && test "$(git -C /opt/mlx rev-parse HEAD)" = "${MLX_COMMIT}" \

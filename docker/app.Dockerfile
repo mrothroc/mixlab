@@ -27,8 +27,10 @@ RUN test "${MIXLAB_MLX_CONV_WEIGHT_TILES}" = "1" \
     || { echo "Rebuild the MLX CUDA base and architecture tiers with convolution weight tiling" >&2; exit 1; }
 RUN test "${MIXLAB_MLX_CUDA_ALLOCATOR_FIX}" = "2" \
     || { echo "Rebuild the MLX CUDA base and architecture tiers with the allocator reclaim fix" >&2; exit 1; }
-RUN test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "1" \
-    || { echo "Rebuild the MLX CUDA base and architecture tiers with the strict convolution plan fix" >&2; exit 1; }
+RUN test "${MIXLAB_MLX_CUDA_CONV_PLAN_FIX}" = "2" \
+    || { echo "Rebuild the MLX CUDA base and architecture tiers with strict convolution replay support" >&2; exit 1; }
+RUN test "${MIXLAB_MLX_CUDA_WORKSPACE_FIX}" = "1" \
+    || { echo "Rebuild the MLX CUDA base and architecture tiers with wide CUDA workspace support" >&2; exit 1; }
 RUN test "${MIXLAB_MLX_CUDA_JIT_CCCL_FIX}" = "1" \
     || { echo "Rebuild the MLX CUDA base and architecture tiers with the JIT CCCL install-dir fix" >&2; exit 1; }
 
