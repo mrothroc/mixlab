@@ -2110,12 +2110,18 @@ void IRTrainer::apply_weight_optimizer_update(size_t i, const mx::array& g) {
       w = w - effective_lr * update;
       break;
     }
+    case OptimizerKind::SGDCoupled:
     case OptimizerKind::SGD: {
       if (has_sgd_state[i] == 0) {
         throw std::runtime_error("SGD state missing for weight");
       }
+      if (group.kind == OptimizerKind::SGDCoupled && spec.decay && group.weight_decay > 0.0f) {
+        grad = grad + weight_decay_update_term(w, grad, group, true, optimizer_step);
+      }
       sgd_momentum[i] = group.beta1 * sgd_momentum[i] + grad;
-      w = apply_weight_decay(w, grad, group, spec.decay, optimizer_step, effective_lr);
+      if (group.kind == OptimizerKind::SGD) {
+        w = apply_weight_decay(w, grad, group, spec.decay, optimizer_step, effective_lr);
+      }
       w = w - effective_lr * sgd_momentum[i];
       break;
     }
@@ -3854,7 +3860,9 @@ mx::array IRTrainer::read_output(const std::string& output_name) const {
   if (it == last_outputs.end()) {
     throw std::runtime_error("IR trainer has no cached output: " + output_name);
   }
-  return it->second;
+  // Both host output readers copy flat buffers. A view such as the
+  // transposed per-pair response must first be in logical row-major order.
+  return mx::contiguous(it->second);
 }
 
 mx::array IRTrainer::read_grad(int weight_idx) const {
@@ -4025,6 +4033,7 @@ std::unique_ptr<IRTrainer> create_ir_trainer(
         trainer->sgd_momentum.push_back(mx::array(0.0f, mx::float32));
         trainer->has_sgd_state.push_back(0);
         break;
+      case OptimizerKind::SGDCoupled:
       case OptimizerKind::SGD:
         trainer->adam_m.push_back(mx::array(0.0f, mx::float32));
         trainer->adam_v.push_back(mx::array(0.0f, mx::float32));

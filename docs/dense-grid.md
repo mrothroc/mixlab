@@ -45,6 +45,7 @@ one-pixel map plus a per-record scalar, using reshape, addition and convolution.
 ### Muon for convolution kernels
 
 Dense regression accepts `adamw`, `lamb`, `muon`, `muon_eq_r`, and `normuon`.
+Paired grids also accept [`sgd_coupled`](paired-grids.md#coupled-sgd).
 AdamW/LAMB routing is unchanged. Muon-family optimizers use `matrix_lr` and
 `matrix_weight_decay` for convolution kernels, orthogonalizing an optimizer-only
 `[out_channels, kernel_height * kernel_width * in_channels]` view. Ordinary

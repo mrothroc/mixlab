@@ -159,6 +159,8 @@ func reportOptimizerName(g gpu.OptimizerGroup) (string, error) {
 		return "lamb", nil
 	case gpu.OptimizerSGD:
 		return "sgd", nil
+	case gpu.OptimizerSGDCoupled:
+		return "sgd_coupled", nil
 	case gpu.OptimizerMuon:
 		switch g.MuonNormalization {
 		case gpu.MuonNormalizationNorMuon:

@@ -107,6 +107,7 @@ func validateGridConfig(cfg *ArchConfig, source string) (*ArchConfig, error) {
 	// The common defaults include sequence-only knobs; validate explicit policy
 	// before applying them, then leave those defaults inert in the grid runner.
 	allowed := map[string]bool{"GridLoader": true, "GridAugmentation": true, "InitFrom": true, "InitAllowMissing": true, "Freeze": true, "Phases": true}
+	allowed["GridSGD"], allowed["GridEpochDecay"] = true, true
 	if cfg.Training.UsesMuon() {
 		for _, name := range []string{"MuonExclude", "MuonMomentum", "MuonBackendSteps", "MuonNesterov", "NewtonSchulzVariant"} {
 			allowed[name] = true
@@ -120,8 +121,8 @@ func validateGridConfig(cfg *ArchConfig, source string) (*ArchConfig, error) {
 	if err := rejectGridExtras(cfg.Training, allowed, "training"); err != nil {
 		return nil, err
 	}
-	if cfg.Training.Optimizer != "adamw" && cfg.Training.Optimizer != "lamb" && !cfg.Training.UsesMuon() {
-		return nil, fmt.Errorf("dense_regression requires optimizer adamw, lamb, muon, muon_eq_r, or normuon")
+	if cfg.Training.Optimizer != "adamw" && cfg.Training.Optimizer != "lamb" && cfg.Training.Optimizer != OptimizerSGDCoupled && !cfg.Training.UsesMuon() {
+		return nil, fmt.Errorf("dense_regression requires optimizer adamw, lamb, muon, muon_eq_r, normuon or paired-grid sgd_coupled")
 	}
 	if cfg.Training.Steps < 0 || cfg.Training.ValEverySteps < 0 || cfg.Training.ValExamples != 0 {
 		return nil, fmt.Errorf("dense_regression requires nonnegative steps/val_every_steps and full-split validation (val_examples=0)")

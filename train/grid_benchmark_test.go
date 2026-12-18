@@ -3,6 +3,7 @@ package train
 import (
 	"fmt"
 	"math"
+	"math/rand"
 	"reflect"
 	"slices"
 	"strconv"
@@ -75,12 +76,34 @@ func gridBenchmarkWeights(cfg, baseline *ArchConfig) ([][]float32, int, error) {
 	return w, matched, nil
 }
 
-func gridBenchmarkBatch(cfg *ArchConfig) data.GridBatch {
-	i := cfg.InputAdapter
-	n, pixels := cfg.Training.BatchSize, i.Height*i.Width
-	b := data.GridBatch{BatchSize: n, Count: n,
-		Inputs: make([]float32, n*pixels*i.Channels), Targets: make([]float32, n*pixels*cfg.DenseRegression.TargetChannels),
-		LossMask: make([]float32, n*pixels*cfg.DenseRegression.TargetChannels), Vectors: make([]float32, n*i.VectorDim)}
+func gridBenchmarkBatch(t *testing.T, cfg *ArchConfig) data.GridBatch {
+	t.Helper()
+	g, err := modelGridGeometry(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := data.NewGridBatch(g, cfg.Training.BatchSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Count = b.BatchSize
+	if g.Paired() {
+		rng := rand.New(rand.NewSource(412))
+		for _, input := range [][]float32{b.Inputs, b.PairedInputs} {
+			for i := range input {
+				input[i] = 2*rng.Float32() - 1
+			}
+		}
+		area := g.TargetHeight * g.TargetWidth
+		for i := range b.Targets {
+			if i%area == area/2 {
+				b.Targets[i], b.LossWeights[i] = 1, .5
+			} else {
+				b.LossWeights[i] = .5 / float32(area-1)
+			}
+		}
+		return b
+	}
 	for j := range b.Inputs {
 		b.Inputs[j] = float32((j*17+412)%1009) / 1008
 	}
@@ -106,7 +129,7 @@ func TestGridBenchmarkHelpers(t *testing.T) {
 	if err != nil || matched != len(w) {
 		t.Fatal(matched, err)
 	}
-	a, b := gridBenchmarkBatch(cfg), gridBenchmarkBatch(cfg)
+	a, b := gridBenchmarkBatch(t, cfg), gridBenchmarkBatch(t, cfg)
 	if !reflect.DeepEqual(a, b) || a.Count != cfg.Training.BatchSize {
 		t.Fatal("synthetic batch is not deterministic")
 	}

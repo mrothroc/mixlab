@@ -146,6 +146,7 @@ for language-model objectives.
 | omitted / `"muon"` | Muon-style matrix optimization plus AdamW for other groups. |
 | `"adamw"` | AdamW for all supported groups. |
 | `"lamb"` | LAMB for all parameter classes. |
+| `"sgd_coupled"` | [Paired-grid SGD](paired-grids.md#coupled-sgd) with coupled kernel decay and explicit role multipliers. |
 
 Optimizer-group overrides such as embedding, matrix, scalar, and head learning
 rates/weight decay are documented in the full reference.
@@ -156,6 +157,9 @@ small. Set `lamb_trust_ratio_cap: 0` only when intentionally testing uncapped
 LAMB behavior.
 
 ## Learning-Rate Schedules
+
+For paired grids, [`grid_epoch_decay`](paired-grids.md#coupled-sgd) can
+replace the step schedule with an inclusive, epoch-based log schedule.
 
 For a plain cosine recipe that anneals to zero, set `warmup_steps: 0`,
 `hold_steps: 0`, and `min_lr_fraction: 0` explicitly. Omitted floor settings

@@ -8,6 +8,9 @@ import (
 
 // validateCommonTrainingSettings is shared by sequence and spatial task builders.
 func validateCommonTrainingSettings(cfg *ArchConfig, source string) error {
+	if err := validateGridTrainingPolicy(cfg); err != nil {
+		return fmt.Errorf("config %q: %w", source, err)
+	}
 	if len(cfg.Training.MuonExclude) > 0 && (!cfg.GridEnabled() || !cfg.Training.UsesMuon()) {
 		return fmt.Errorf("training.muon_exclude requires a grid model with a Muon-family optimizer")
 	}
@@ -26,9 +29,9 @@ func validateCommonTrainingSettings(cfg *ArchConfig, source string) error {
 		return fmt.Errorf("config %q has invalid training.muon_momentum=%g (must be >= 0)", source, cfg.Training.MuonMomentum)
 	}
 	switch cfg.Training.Optimizer {
-	case "", "adamw", "muon", "muon_eq_r", "normuon", "lamb":
+	case "", "adamw", "muon", "muon_eq_r", "normuon", "lamb", OptimizerSGDCoupled:
 	default:
-		return fmt.Errorf("config %q has invalid training.optimizer=%q (must be \"adamw\", \"muon\", \"muon_eq_r\", \"normuon\", or \"lamb\")", source, cfg.Training.Optimizer)
+		return fmt.Errorf("config %q has invalid training.optimizer=%q (must be \"adamw\", \"muon\", \"muon_eq_r\", \"normuon\", \"lamb\" or paired-grid \"sgd_coupled\")", source, cfg.Training.Optimizer)
 	}
 	if err := validateWeightInitialization(cfg, source); err != nil {
 		return err
