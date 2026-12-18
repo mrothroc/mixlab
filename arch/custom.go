@@ -80,6 +80,7 @@ var opNameToCode = map[string]int{
 	"cartesian_to_polar": OpCartesianToPolar,
 	"polar_to_cartesian": OpPolarToCartesian,
 	"spatial_batch_norm": OpSpatialBatchNorm,
+	"xcorr2d":            OpXCorr2D,
 }
 
 // resolveShapeSymbol resolves a slice of symbolic shape dimensions to concrete
@@ -401,6 +402,9 @@ func emitCustomBlockIRWithBindings(
 		floatParams, intParams, err := buildOpParams(op)
 		if err != nil {
 			return wi, fmt.Errorf("custom block %q op[%d] params: %w", spec.Name, i, err)
+		}
+		if code == OpXCorr2D && (shapes == nil || bindings["z"] != "grid_paired") {
+			return wi, fmt.Errorf("xcorr2d requires a paired grid graph")
 		}
 		if code == OpSpatialBatchNorm && shapes == nil {
 			return wi, fmt.Errorf("spatial_batch_norm requires a paired grid graph")

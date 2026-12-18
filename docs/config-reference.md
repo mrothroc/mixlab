@@ -1193,6 +1193,7 @@ These symbols are accepted in custom weight shapes and in `params.shape`:
 | `conv_transpose2d` | 2 or 3 | 1 | `kernel`, `stride`, `padding`, `output_padding:0` | NHWC spatial transposed convolution, optional bias. |
 | `max_pool2d` | 1 | 1 | `kernel`, `stride`, `padding:0` | NHWC pooling; independent positive integer sizes, floor geometry, first-max tie gradient. |
 | `spatial_batch_norm` | 5 | 1 | optional `rate` (default 0.05) | [Paired-grid encoder](paired-grids.md#shared-encoders) only. NHWC input, gamma, beta, running mean and running sigma. Reuse all four channel vectors to tie branches. |
+| `xcorr2d` | 2 | 1 | none | [Paired grids](paired-grids.md#template-matching) only. NHWC template from `z`, search from `x`. One channel of valid cross-correlation scores per pair. |
 | `pad` | 1 | 1 | `axis1`, `axis2`, `mode` (all required) | Rank-4 NHWC spatial padding. Nonnegative `[before,after]` per axis; mode `zero`, `edge` or `circular`. Each circular amount is bounded by the original axis length. |
 | `cartesian_to_polar` | 2 | 1 | `n_rays`, `n_r`, `dr`, `tx` | Grid-only map + direct `v`; bilinear border-clamped sampling to `[B,K,J,C]`. Rejects differentiable weight ancestors; use explicit `stop_gradient` to detach. |
 | `polar_to_cartesian` | 2 | 1 | `n_rays`, `dr`, `height`, `width`, `tx` | Grid-only inverse sampling with angular wrap, full map resolution, and gradient into polar features only. Requires `J >= ceil(hypot(H-1,W-1)/dr)+2`. |

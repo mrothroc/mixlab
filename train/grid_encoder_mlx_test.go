@@ -118,12 +118,17 @@ func encoderNear(t *testing.T, name string, got float32, want float64) {
 }
 
 func TestGridEncoderReferenceMetalOrCUDA(t *testing.T) {
+	exerciseReferenceGridStep(t, referenceGridEncoder(t))
+}
+
+func exerciseReferenceGridStep(t *testing.T, cfg *ArchConfig) {
+	t.Helper()
 	if !mlxAvailable() {
 		t.Skip("MLX required")
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	cfg := referenceGridEncoder(t)
+	bs := cfg.Training.BatchSize
 	p, err := arch.BuildGridIRProgram(cfg, true)
 	if err != nil {
 		t.Fatal(err)
@@ -132,11 +137,11 @@ func TestGridEncoderReferenceMetalOrCUDA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := data.NewGridBatch(g, 1)
+	b, err := data.NewGridBatch(g, bs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Count = 1
+	b.Count = bs
 	for k, input := range [][]float32{b.Inputs, b.PairedInputs} {
 		for i := range input {
 			input[i] = float32((i*31+k*5)%73-36) / 37
@@ -144,7 +149,7 @@ func TestGridEncoderReferenceMetalOrCUDA(t *testing.T) {
 	}
 	for i := range b.Targets {
 		b.Targets[i] = float32(i % 2)
-		b.LossWeights[i] = 1 / float32(len(b.Targets))
+		b.LossWeights[i] = 1 / float32(len(b.Targets)/bs)
 	}
 	tr, err := initGPUTrainer(p, cfg, nil, nil)
 	if err != nil {
@@ -152,7 +157,7 @@ func TestGridEncoderReferenceMetalOrCUDA(t *testing.T) {
 	}
 	defer tr.CloseTrainer()
 	start := time.Now()
-	if err = submitPreparedStepGPU(tr, objectiveBatch{grid: &b}, 1, 0, .001); err != nil {
+	if err = submitPreparedStepGPU(tr, objectiveBatch{grid: &b}, bs, 0, .001); err != nil {
 		t.Fatal(err)
 	}
 	loss, err := tr.CollectLossGPU()

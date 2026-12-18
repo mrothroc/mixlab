@@ -45,7 +45,7 @@ func (cfg *ArchConfig) GridSpatialNorms() []GridSpatialNorm {
 
 // Validate identities after binding to IR weights, before lowering observations.
 // A shared norm is one indivisible set, with at most one use per paired branch.
-func bindSpatialNorms(cfg *ArchConfig, p *Program, metas []WeightMeta, supervised bool) error {
+func bindSpatialNorms(cfg *ArchConfig, p *Program, metas []WeightMeta, supervised bool, sources map[string]int) error {
 	declared := 0
 	for _, op := range cfg.Blocks[0].Ops {
 		if op.Op == "spatial_batch_norm" {
@@ -70,22 +70,12 @@ func bindSpatialNorms(cfg *ArchConfig, p *Program, metas []WeightMeta, supervise
 	}
 	var reducers []*reducer
 	owners := map[string]*reducer{}
-	// Provenance, not the op name or declaration order, distinguishes the
-	// two branches from a post-join activation.
-	const x, z = 1, 2
-	sources := map[string]int{"grid": x, "grid_paired": z}
 	for i := range p.Ops {
 		op := &p.Ops[i]
-		source := 0
-		for _, in := range op.Inputs {
-			source |= sources[in]
-		}
-		for _, out := range op.Outputs {
-			sources[out] = source
-		}
 		if op.Code != OpSpatialBatchNorm {
 			continue
 		}
+		source := sources[op.Inputs[0]]
 		if source == 0 {
 			return fmt.Errorf("spatial_batch_norm input must depend on a grid")
 		}

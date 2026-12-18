@@ -83,6 +83,22 @@ mx::array spatial_convolution(const IRop& op, const std::vector<mx::array>& inpu
   return y;
 }
 
+mx::array spatial_xcorr(const mx::array& z, const mx::array& x) {
+  if (z.ndim() != 4 || x.ndim() != 4 || z.shape(0) != x.shape(0) ||
+      z.shape(3) != x.shape(3) || z.shape(1) > x.shape(1) || z.shape(2) > x.shape(2))
+    throw std::runtime_error("xcorr2d requires compatible NHWC template and search features");
+  checked_shape(z.shape());
+  checked_shape(x.shape());
+  const int b = x.shape(0), h = x.shape(1), w = x.shape(2), c = x.shape(3);
+  // Each template is one OHWI filter. Pack the corresponding search row
+  // into its own input channel group. Both operands stay on the gradient tape.
+  auto packed = mx::reshape(mx::transpose(mx::astype(x, mx::float32), {1, 2, 0, 3}),
+                            {1, h, w, b * c});
+  auto response = mx::conv2d(packed, mx::astype(z, mx::float32),
+                             {1, 1}, {0, 0}, {1, 1}, b);
+  return mx::transpose(response, {3, 1, 2, 0});
+}
+
 mx::array spatial_pool(const IRop& op, const mx::array& x) {
   if (op.n_inputs != 1 || op.n_outputs != 1 || op.n_int_params != 3 ||
       op.n_float_params || x.ndim() != 4 || op.int_params[2] != 0)
