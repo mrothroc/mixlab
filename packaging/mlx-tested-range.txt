@@ -6,4 +6,4 @@
 # training), so widen this only after the MLX-tagged suite passes on the new MLX:
 #   CGO_ENABLED=1 go test -tags mlx ./arch/... ./gpu ./train -count=1
 minimum = 0.32.0
-below = 0.33.0
+below = 0.34.0
