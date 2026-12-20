@@ -1,7 +1,5 @@
 package arch
 
-import "strings"
-
 func estimateGridFLOPs(cfg *ArchConfig) FLOPsEstimate {
 	est := FLOPsEstimate{}
 	p, metas, err := buildGridGraph(cfg, false)
@@ -25,7 +23,7 @@ func estimateGridFLOPs(cfg *ArchConfig) FLOPsEstimate {
 			used[out] = true
 		}
 	}
-	prefix := tmpName("grid_custom_"+strings.ToLower(strings.TrimSpace(cfg.Blocks[0].Name)), 0) + "_"
+	prefix := customBlockPrefix("grid", cfg.Blocks[0].Name, 0)
 	for _, op := range cfg.Blocks[0].Ops {
 		s, e := gridOpShape(op, shapes, map[string]int{})
 		if e != nil {

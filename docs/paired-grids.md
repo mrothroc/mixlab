@@ -112,6 +112,44 @@ and 33x33 supervision. Its linear final features are 17x17 and 49x49
 with 32 channels. One response cell advances four input pixels. This
 example demonstrates the graph, not image cropping or a tracking loop.
 
+### Candidate embeddings
+
+After training the **tiny matcher** above, capture the shared encoder's two
+outputs and the raw correlation map alongside the normal predictions:
+
+```bash
+mixlab -mode predict-grid -config examples/grid_matching_tiny.json \
+  -safetensors-load final.safetensors -grid-in predict/mixlab.dataset.json \
+  -grid-features net.zrelu1,net.xrelu1,net.response -grid-out readout
+```
+
+Each candidate is a template-sized window in the search feature map.
+Flatten both in the same order. Their dot product recovers the raw response,
+not the logit after the final normalization:
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+
+root = Path("readout")
+record = json.loads((root / "predictions.json").read_text())["records"][0]
+features = json.loads((root / "features.json").read_text())["features"]
+maps = {f["name"]: np.load(root / f["directory"] / record["file"]) for f in features}
+z, x = maps["net.zrelu1"], maps["net.xrelu1"]
+_, h, w = z.shape
+row, col = 1, 5
+candidate = x[:, row:row+h, col:col+w].ravel()
+score = z.ravel().astype(np.float64) @ candidate
+np.testing.assert_allclose(score, maps["net.response"][0, row, col], rtol=2e-5, atol=2e-5)
+```
+
+For the five-convolution example select `net.zconv5,net.xconv5,net.response`
+with its own checkpoint and paired input. Window coordinates refer to
+feature cells. Choosing candidates, comparing embeddings over time and
+maintaining any per-sequence state are up to the caller. See the
+[readout format](dense-grid.md#frozen-feature-maps).
+
 ## Coupled SGD
 
 The [recipe generator](../examples/grid_matching_recipe.py) keeps the

@@ -2,7 +2,6 @@ package train
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -15,11 +14,24 @@ import (
 	"github.com/mrothroc/mixlab/gpu"
 )
 
-type PredictGridOptions struct{ ConfigPath, SafetensorsLoad, Input, Output, Split string }
+type PredictGridOptions struct {
+	ConfigPath, SafetensorsLoad, Input, Output, Split string
+	Features                                          []string // Optional qualified activation names, in readout order.
+}
 
 // visitGridPredictions uses a prediction-only program: no optimizer, target
 // input, loss computation or mutation of checkpoint weights.
 func visitGridPredictions(cfg *ArchConfig, checkpoint string, ds *data.GridDataset, visit func(data.GridBatch, []float32) error) error {
+	p, err := arch.BuildGridIRProgram(cfg, false)
+	if err != nil {
+		return err
+	}
+	return visitGridOutputs(cfg, checkpoint, ds, p, func(b data.GridBatch, outputs map[string][]float32) error {
+		return visit(b, outputs["predictions"])
+	})
+}
+
+func visitGridOutputs(cfg *ArchConfig, checkpoint string, ds *data.GridDataset, p *arch.Program, visit func(data.GridBatch, map[string][]float32) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if checkpoint == "" {
@@ -40,9 +52,10 @@ func visitGridPredictions(cfg *ArchConfig, checkpoint string, ds *data.GridDatas
 	if _, err := configureMLXMemoryLimits(cfg.Name); err != nil {
 		return err
 	}
-	p, err := arch.BuildGridIRProgram(cfg, false)
-	if err != nil {
-		return err
+	names := make([]string, len(p.Outputs))
+	sizes := make([]int, len(p.Outputs))
+	for i, d := range p.Outputs {
+		names[i], sizes[i] = d.Name, shapeProduct(d.Shape)
 	}
 	shapes, err := computeWeightShapes(cfg)
 	if err != nil {
@@ -86,13 +99,19 @@ func visitGridPredictions(cfg *ArchConfig, checkpoint string, ds *data.GridDatas
 		if err != nil {
 			return err
 		}
-		out, err := gpu.EvalProgramOutput(program, handles, inputs, "predictions")
+		out, err := evalGridOutputs(program, handles, inputs, names, sizes)
 		if err != nil {
 			return err
 		}
-		for _, v := range out {
-			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-				return fmt.Errorf("non-finite grid prediction")
+		for i, name := range names {
+			values := out[name]
+			if len(values) != sizes[i] {
+				return fmt.Errorf("grid output %q size mismatch: got %d, want %d", name, len(values), sizes[i])
+			}
+			for _, v := range values {
+				if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+					return fmt.Errorf("non-finite grid prediction in %q", name)
+				}
 			}
 		}
 		if err = visit(b, out); err != nil {
@@ -100,6 +119,16 @@ func visitGridPredictions(cfg *ArchConfig, checkpoint string, ds *data.GridDatas
 		}
 	}
 	return nil
+}
+
+func evalGridOutputs(program *gpu.Program, handles []int64, inputs []gpu.TensorInput, names []string, sizes []int) (map[string][]float32, error) {
+	if len(names) == 1 {
+		// The single-output bridge writes straight into Go memory, avoiding a
+		// second batch-sized host buffer for ordinary prediction and evaluation.
+		values, err := gpu.EvalProgramOutput(program, handles, inputs, names[0])
+		return map[string][]float32{names[0]: values}, err
+	}
+	return gpu.EvalProgramOutputs(program, handles, inputs, names, sizes)
 }
 
 func RunPredictGrid(opts PredictGridOptions) error {
@@ -112,6 +141,10 @@ func RunPredictGrid(opts PredictGridOptions) error {
 	}
 	if !cfg.GridEnabled() {
 		return fmt.Errorf("predict-grid requires a grid model")
+	}
+	p, err := arch.BuildGridPredictionProgram(cfg, opts.Features)
+	if err != nil {
+		return err
 	}
 	split := opts.Split
 	if split == "" {
@@ -134,49 +167,14 @@ func RunPredictGrid(opts PredictGridOptions) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	type record struct {
-		ID   string `json:"id"`
-		File string `json:"file"`
-	}
-	index := []record{}
-	g, err := modelGridGeometry(cfg)
+	writer, err := newGridPredictionWriter(tmp, p.Outputs, opts.Features)
 	if err != nil {
 		return err
 	}
-	h, w := g.ResponseSize()
-	ct := g.TargetChannels
-	p := h * w
-	err = visitGridPredictions(cfg, opts.SafetensorsLoad, ds, func(b data.GridBatch, values []float32) error {
-		if len(values) != b.BatchSize*p*ct {
-			return fmt.Errorf("grid output size mismatch")
-		}
-		chw := make([]float32, p*ct)
-		for row := 0; row < b.Count; row++ {
-			for c := 0; c < ct; c++ {
-				for j := 0; j < p; j++ {
-					chw[c*p+j] = values[(row*p+j)*ct+c]
-				}
-			}
-			name := fmt.Sprintf("%08d.npy", len(index))
-			if err := writeGridNPY(filepath.Join(tmp, name), []int{ct, h, w}, chw); err != nil {
-				return err
-			}
-			index = append(index, record{b.IDs[row], name})
-		}
-		return nil
-	})
-	if err != nil {
+	if err := visitGridOutputs(cfg, opts.SafetensorsLoad, ds, p, writer.writeBatch); err != nil {
 		return err
 	}
-	meta, err := json.MarshalIndent(struct {
-		Format  string   `json:"format"`
-		Units   string   `json:"units"`
-		Records []record `json:"records"`
-	}{"mixlab.grid_predictions.v1", "model", index}, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err = os.WriteFile(filepath.Join(tmp, "predictions.json"), append(meta, '\n'), 0644); err != nil {
+	if err := writer.writeIndexes(); err != nil {
 		return err
 	}
 	return publishGridDirectory(tmp, opts.Output)

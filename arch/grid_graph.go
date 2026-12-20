@@ -218,7 +218,7 @@ func buildGridGraph(cfg *ArchConfig, supervised bool) (*Program, []WeightMeta, e
 	if _, err := emitCustomBlockIRWithBindings(p, resolved, "grid", 0, 1, 1, cfg.Training.BatchSize, 1, 0, bindings, shapes); err != nil {
 		return nil, nil, err
 	}
-	prefix := tmpName("grid_custom_"+strings.ToLower(strings.TrimSpace(spec.Name)), 0) + "_"
+	prefix := customBlockPrefix("grid", spec.Name, 0)
 	selected := prefix + name
 	if name == "x" {
 		selected = "grid"

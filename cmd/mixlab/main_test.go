@@ -2,6 +2,14 @@ package main
 
 import "testing"
 
+func TestGridFeaturesHelp(t *testing.T) {
+	for mode, groups := range modeFlagGroups {
+		if flagGroupContains(groups, "grid-features") != (mode == "predict-grid") {
+			t.Errorf("unexpected grid-features help for %s", mode)
+		}
+	}
+}
+
 func TestTorchStateHelpGroups(t *testing.T) {
 	groups := modeFlagGroups["export-torch-state"]
 	for _, name := range []string{"config", "safetensors-load", "export-map", "export-dir"} {

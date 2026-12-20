@@ -336,6 +336,8 @@ For a dense-grid config, `-mode eval -train <manifest> -safetensors-load <file>`
 evaluates the complete `val` split using pooled masked/unmasked RMSE or
 [paired-grid weighted BCE](paired-grids.md#reduction-and-prediction).
 `-mode predict-grid` writes model-unit arrays without targets or augmentation.
+Add `-grid-features block.output,block.other` to also save
+[frozen intermediate maps](dense-grid.md#frozen-feature-maps) for each record.
 See [grid validation](dense-grid.md#loss-validation-and-limits),
 [prediction](dense-grid.md#prediction), and the explicit
 [PyTorch state export](dense-grid.md#pytorch-state-export) for external inference.

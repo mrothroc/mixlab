@@ -22,6 +22,7 @@ func main() {
 	gridIn := flag.String("grid-in", "", "grid dataset manifest for predict-grid (include per-record vectors when vector_dim > 0)")
 	gridOut := flag.String("grid-out", "", "new prediction output directory for predict-grid")
 	gridSplit := flag.String("grid-split", "predict", "manifest split for predict-grid")
+	gridFeatures := flag.String("grid-features", "", "also save frozen spatial features from these comma-separated block.output names (predict-grid only)")
 	exportMap := flag.String("export-map", "", "declarative logical-weight map for export-torch-state")
 	workerSocket := flag.String("worker-control-socket", "", "private hosting socket (internal managed-worker mode only)")
 	workerFD := flag.Int("worker-session-fd", -1, "inherited one-use session descriptor (internal managed-worker mode only)")
@@ -160,6 +161,9 @@ func main() {
 		return
 	}
 	providedFlags := providedFlagSet()
+	if providedFlags["grid-features"] && *mode != "predict-grid" {
+		must(fmt.Errorf("-grid-features requires -mode predict-grid"))
+	}
 	if *mode == "worker-probe" {
 		must(validateProbeFlags(providedFlags, flag.Args()))
 		must(train.RunWorkerProbe(os.Stdout))
@@ -376,7 +380,13 @@ func main() {
 
 	switch *mode {
 	case "predict-grid":
-		must(train.RunPredictGrid(train.PredictGridOptions{ConfigPath: *configPath, SafetensorsLoad: *safetensorsLoad, Input: *gridIn, Output: *gridOut, Split: *gridSplit}))
+		opts := train.PredictGridOptions{ConfigPath: *configPath, SafetensorsLoad: *safetensorsLoad, Input: *gridIn, Output: *gridOut, Split: *gridSplit}
+		if providedFlags["grid-features"] {
+			for _, name := range strings.Split(*gridFeatures, ",") {
+				opts.Features = append(opts.Features, strings.TrimSpace(name))
+			}
+		}
+		must(train.RunPredictGrid(opts))
 	case "arch":
 		must(train.RunArch(*configPath, *trainPattern, opts))
 	case "arch_race":
@@ -501,7 +511,7 @@ var supportedModes = []string{"smoke", "validate", "arch", "arch_race", "prepare
 var modeFlagGroups = map[string][]flagGroup{
 	"inspect-contract":     {{"Required", []string{"config"}}, {"Contract inspection", []string{"contract-profile", "contract-require"}}},
 	"export-torch-state":   {{"Required", []string{"config", "safetensors-load", "export-map", "export-dir"}}},
-	"predict-grid":         {{"Required", []string{"config", "safetensors-load", "grid-in", "grid-out"}}, {"Selection", []string{"grid-split"}}},
+	"predict-grid":         {{"Required", []string{"config", "safetensors-load", "grid-in", "grid-out"}}, {"Selection", []string{"grid-split", "grid-features"}}},
 	"worker-probe":         {{"Internal read-only device probe (no training arguments)", []string{}}},
 	"worker-plan":          {{"Internal read-only numerical plan from bounded stdin config", []string{}}},
 	"worker-learner-probe": {{"Internal DiLoCo plan and live precision probe from bounded stdin config", []string{}}},

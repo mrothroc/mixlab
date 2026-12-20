@@ -706,6 +706,36 @@ loading as training: declaration order may differ, but missing, unexpected,
 shape-mismatched or non-finite tensors are rejected, including unused weights.
 Allow-missing warm-start patterns never apply to inference.
 
+### Frozen feature maps
+
+To keep intermediate maps for similarity comparisons or a downstream probe,
+add `-grid-features` to `predict-grid`. Supply comma-separated, case-sensitive
+`block.output` names from the config. For example:
+
+- [Single grid](../examples/grid_group_norm_tiny.json): `-grid-features network.normalized,network.activated` captures both sides of ReLU.
+- [Paired grids](paired-grids.md#candidate-embeddings): `-grid-features net.zrelu1,net.xrelu1` captures the template and search features.
+
+Select distinct operation outputs on the path to
+`dense_regression.output` with known batch, height, width and channel axes
+in that order. Inputs, weights, pruned stages, polar maps and ambiguous
+layouts are not readouts. The flag does not change which graph runs.
+
+The same forward pass returns predictions and the requested activations
+with frozen normalization statistics. There is no automatic pooling or
+rescaling. Without the flag, only the usual prediction files are written.
+With it, the same output directory also contains:
+
+- `features.json`: format `mixlab.grid_features.v1`, `layout: "CHW"`,
+  `dtype: "float32"` and an ordered `features` list. Each entry gives the
+  qualified `name`, per-record `shape` and relative `directory`.
+- A numeric subdirectory per feature. Join its `directory` with each
+  `file` in `predictions.json` to read that record's NumPy array. Do not
+  use record IDs or graph names as paths. Padding has no files.
+
+Allow `4 * C * H * W` bytes per feature per record plus headers, and
+batch-sized readback space for all requested maps. Request only the maps
+you need. Treat them as data derived from the inputs.
+
 ## Binary Format
 
 `mixlab_grid_shard_v1` uses little endian. The first 1024 bytes are 256 uint32s:
