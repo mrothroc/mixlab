@@ -17,6 +17,15 @@ This upgrade is the R0 prerequisite for distributed training. It does not add
 distributed configuration, process-group initialization, gradient
 collectives, or coordinator behavior.
 
+## MLX 0.33 on macOS
+
+The tested range was widened to `<0.34.0` when Homebrew moved `mlx` to 0.33.0. mixlab
+built against 0.33.0 without source changes and the `-tags mlx` suite passed on Metal.
+The highest-risk upstream change was the `mx::compile` fusion rework, since the trainer's
+step, update and eval paths are all compiled. The CUDA images stay on v0.32.4, which is
+still inside the range: moving them means re-proving the patches in `docker/patches/`
+against the new source and repeating the CUDA smoke.
+
 ## Runtime Contract
 
 The native bridge enforces MLX 0.32.0 as its minimum build version. `mixlab
