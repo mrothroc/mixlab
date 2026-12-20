@@ -67,8 +67,9 @@ func evalProgramOutputs(program *Program, weightHandles []int64, inputs []Tensor
 	for i, handle := range weightHandles {
 		cWeights[i] = C.int64_t(handle)
 	}
-	nameArray := C.malloc(C.size_t(len(outputNames)) * C.size_t(unsafe.Sizeof(uintptr(0))))
-	outArray := C.malloc(C.size_t(len(outputNames)) * C.size_t(unsafe.Sizeof(uintptr(0))))
+	// Cleanup visits every slot even if an intermediate buffer allocation fails.
+	nameArray := C.calloc(C.size_t(len(outputNames)), C.size_t(unsafe.Sizeof(uintptr(0))))
+	outArray := C.calloc(C.size_t(len(outputNames)), C.size_t(unsafe.Sizeof(uintptr(0))))
 	sizeArray := C.malloc(C.size_t(len(outputNames)) * C.size_t(unsafe.Sizeof(C.int(0))))
 	if nameArray == nil || outArray == nil || sizeArray == nil {
 		if nameArray != nil {

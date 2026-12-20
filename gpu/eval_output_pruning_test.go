@@ -3,10 +3,44 @@
 package gpu
 
 import (
+	"slices"
 	"testing"
 
 	ir "github.com/mrothroc/mixlab/arch"
 )
+
+func TestEvalProgramOutputsStridedFeature(t *testing.T) {
+	lockMLXThread(t)
+	if !Available() {
+		t.Skip("MLX backend not available")
+	}
+	p := ir.NewProgram(1)
+	p.DeclareInput("x", ir.TensorFloat32, []int{2, 1, 2, 2})
+	p.Slice("x", 1, 2, 1, 3, "channel")
+	p.ScalarMul("channel", 2, "predictions")
+	for _, name := range []string{"predictions", "channel"} {
+		p.DeclareOutput(name, ir.TensorFloat32, []int{2, 1, 2, 1})
+	}
+	prog, err := LowerIRProgram(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prog.Destroy()
+	w, err := FromData([]float32{1}, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer FreeHandle(w)
+	inputs := []TensorInput{{Name: "x", DType: TensorFloat32, Shape: p.Inputs[0].Shape, Data: []float32{99, 1, 99, 2, 99, 3, 99, 4}}}
+	out, err := EvalProgramOutputs(prog, []int64{w}, inputs, []string{"predictions", "channel"}, []int{4, 4})
+	if err != nil || !slices.Equal(out["channel"], []float32{1, 2, 3, 4}) || !slices.Equal(out["predictions"], []float32{2, 4, 6, 8}) {
+		t.Errorf("strided readback: %v, %v", out, err)
+	}
+	single, err := EvalProgramOutput(prog, []int64{w}, inputs, "channel")
+	if err != nil || !slices.Equal(single, []float32{1, 2, 3, 4}) {
+		t.Errorf("single strided readback: %v, %v", single, err)
+	}
+}
 
 func TestEvalProgramOutputPrunesUnrequestedBranches(t *testing.T) {
 	lockMLXThread(t)

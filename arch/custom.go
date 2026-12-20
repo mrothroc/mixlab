@@ -160,6 +160,14 @@ func emitCustomBlockIR(
 	return emitCustomBlockIRWithBindings(prog, spec, stream, wi, D, T, B, V, idx, nil, nil)
 }
 
+func customBlockPrefix(stream, name string, idx int) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		name = "custom"
+	}
+	return tmpName(stream+"_custom_"+name, idx) + "_"
+}
+
 // Additional bindings are supplied by the task's graph builder; sequence custom
 // blocks retain their historical x/weight/local-activation name resolution.
 func emitCustomBlockIRWithBindings(
@@ -170,15 +178,11 @@ func emitCustomBlockIRWithBindings(
 	bindings map[string]string,
 	shapes map[string][]int,
 ) (int, error) {
-	opName := strings.ToLower(strings.TrimSpace(spec.Name))
-	if opName == "" {
-		opName = "custom"
-	}
 	heads := spec.Heads
 	if heads <= 0 {
 		heads = 1
 	}
-	prefix := tmpName(stream+"_custom_"+opName, idx) + "_"
+	prefix := customBlockPrefix(stream, spec.Name, idx)
 
 	// Map declared weight names to IR weight indices.
 	weightMap := make(map[string]string, len(spec.Weights))
