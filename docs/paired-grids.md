@@ -179,7 +179,8 @@ equally among that class's pixels. A full supervised pair takes 982,560
 bytes plus indexing: 100,000 pairs need about 98 GB of shards. Replaying
 that set for 55 epochs does **not** produce 55 different crop sets. Storing
 all those views independently would need about 5.4 TB plus source arrays.
-Check storage and crop diversity before committing to a long run.
+For fresh crops without materializing each epoch, use the
+[generated training source](generated-grids.md) with a fixed validation split.
 
 The recipe initializes OHWI kernels from a zero-mean normal distribution
 with standard deviation `sqrt(2/(Kh*Kw*Cout))`, using the full output

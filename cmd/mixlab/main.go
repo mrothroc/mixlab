@@ -28,6 +28,8 @@ func main() {
 	workerFD := flag.Int("worker-session-fd", -1, "inherited one-use session descriptor (internal managed-worker mode only)")
 	configsDir := flag.String("configs", "", "directory of JSON configs (for arch_race mode)")
 	trainPattern := flag.String("train", "", "glob pattern for training data shards")
+	generated := flag.String("generated-data", "", "local generated paired-grid descriptor (arch; -train supplies fixed validation)")
+	launcher := flag.String("generator-launcher", "", "explicitly execute the trusted local generator in this launcher file (arch only)")
 	valPattern := flag.String("val", "", "explicit evaluation shard glob; eval mode only, overrides legacy -train-derived validation glob")
 	safetensorsPath := flag.String("safetensors", "", "export weights to safetensors file after training")
 	safetensorsLoad := flag.String("safetensors-load", "", "load weights from safetensors file for a warm start, eval, generation, or export")
@@ -161,6 +163,11 @@ func main() {
 		return
 	}
 	providedFlags := providedFlagSet()
+	if providedFlags["generated-data"] || providedFlags["generator-launcher"] {
+		if *mode != "arch" || *generated == "" || *launcher == "" {
+			must(fmt.Errorf("generated training requires -mode arch and both -generated-data and -generator-launcher"))
+		}
+	}
 	if providedFlags["grid-features"] && *mode != "predict-grid" {
 		must(fmt.Errorf("-grid-features requires -mode predict-grid"))
 	}
@@ -348,22 +355,24 @@ func main() {
 	}
 
 	opts := train.TrainOptions{
-		SafetensorsPath: *safetensorsPath,
-		SafetensorsLoad: *safetensorsLoad,
-		Resume:          *resume,
-		Quantize:        *quantize,
-		QuantMethod:     *quantMethod,
-		QuantK:          float32(*quantK),
-		QuantKEmbed:     float32(*quantKEmbed),
-		DoFullEval:      *flagFullEval || *evalAfterTrain,
-		LUTDir:          *lutDir,
-		CheckpointDir:   *checkpointDir,
-		CheckpointEvery: *checkpointEvery,
-		LogEvery:        *logEvery,
-		ValEvery:        *valEvery,
-		Timing:          *timing,
-		PProfAddr:       *pprofAddr,
-		TelemetryOut:    *telemetryOut,
+		GeneratedData:     *generated,
+		GeneratorLauncher: *launcher,
+		SafetensorsPath:   *safetensorsPath,
+		SafetensorsLoad:   *safetensorsLoad,
+		Resume:            *resume,
+		Quantize:          *quantize,
+		QuantMethod:       *quantMethod,
+		QuantK:            float32(*quantK),
+		QuantKEmbed:       float32(*quantKEmbed),
+		DoFullEval:        *flagFullEval || *evalAfterTrain,
+		LUTDir:            *lutDir,
+		CheckpointDir:     *checkpointDir,
+		CheckpointEvery:   *checkpointEvery,
+		LogEvery:          *logEvery,
+		ValEvery:          *valEvery,
+		Timing:            *timing,
+		PProfAddr:         *pprofAddr,
+		TelemetryOut:      *telemetryOut,
 	}
 	if providedFlags["swa-start"] {
 		v := *swaStart
@@ -521,6 +530,7 @@ var modeFlagGroups = map[string][]flagGroup{
 	},
 	"arch": {
 		{"Required", []string{"config", "train"}},
+		{"Local generated paired grids", []string{"generated-data", "generator-launcher"}},
 		{"Checkpointing", []string{"safetensors", "safetensors-load", "resume", "checkpoint-dir", "checkpoint-every"}},
 		{"Training run controls", []string{"eval", "eval-after-train", "lut-dir", "log-every", "val-every", "timing", "swa-start", "swa-decay", "swa-interval"}},
 		{"Quantization", []string{"quantize", "quant-method", "quant-k", "quant-k-embed"}},

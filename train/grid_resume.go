@@ -22,6 +22,7 @@ type gridResumeState struct {
 	ValEvery          int                   `json:"val_every"`
 	Stopped           bool                  `json:"stopped"`
 	ValidationPending bool                  `json:"validation_pending,omitempty"`
+	Generated         map[string]string     `json:"generated,omitempty"`
 }
 
 func resumeTrainingDatasetHash(cfg *ArchConfig, path string) (string, error) {

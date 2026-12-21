@@ -35,6 +35,17 @@ func GridDatasetIdentity(path string) (string, error) {
 		}
 	}
 	sort.Strings(paths)
+	return gridFilesDigest(paths, true)
+}
+
+// ContentDigest binds a single opened split by ordered shard contents. For
+// generated training the model already pins geometry; path relocation and
+// unrelated splits in the validation manifest must not change replay.
+func (d *GridDataset) ContentDigest() (string, error) {
+	return gridFilesDigest(d.paths, false)
+}
+
+func gridFilesDigest(paths []string, includePaths bool) (string, error) {
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
 	for _, path := range paths {
@@ -51,9 +62,12 @@ func GridDatasetIdentity(path string) (string, error) {
 		if closeErr != nil {
 			return "", closeErr
 		}
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return "", err
+		var abs string
+		if includePaths {
+			abs, err = filepath.Abs(path)
+			if err != nil {
+				return "", err
+			}
 		}
 		if err = enc.Encode([]string{abs, hex.EncodeToString(h.Sum(nil))}); err != nil {
 			return "", err

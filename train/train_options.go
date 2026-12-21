@@ -4,6 +4,8 @@ import "github.com/mrothroc/mixlab/gpu"
 
 // TrainOptions holds optional parameters for runTrain.
 type TrainOptions struct {
+	GeneratedData       string `json:"-"`
+	GeneratorLauncher   string `json:"-"`
 	SafetensorsPath     string // If set, export weights after training
 	SafetensorsLoad     string // If set, load weights from safetensors file before training
 	Resume              string // If set, restore a complete resumable checkpoint bundle

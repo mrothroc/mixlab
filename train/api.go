@@ -63,6 +63,9 @@ func runArch(configPath, trainPattern string, opts TrainOptions) error {
 }
 
 func RunArchRace(configsDir, trainPattern string, opts TrainOptions) error {
+	if opts.generated() {
+		return fmt.Errorf("generated training requires a single local arch run")
+	}
 	return withTelemetryRuntime(opts, func(opts TrainOptions) error {
 		return runArchRace(configsDir, trainPattern, opts)
 	})
