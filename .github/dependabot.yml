@@ -35,10 +35,11 @@ updates:
       interval: weekly
     # tokenizers 1.0.0 is a rewrite of the bindings with no trainers module, so
     # prepare.py cannot train its BPE vocabulary with it (PR #40). Revisit when
-    # a 1.x release ships trainers again.
+    # a 1.x release ships trainers again. A version range, not update-types:
+    # the requirement is a range, so Dependabot cannot classify the bump.
     ignore:
       - dependency-name: tokenizers
-        update-types: ["version-update:semver-major"]
+        versions: [">=1.0.0"]
     groups:
       python:
         patterns: ["*"]
