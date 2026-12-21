@@ -12,23 +12,30 @@ def main():
         "--tiny", action="store_true", help="use the translated-pattern graph"
     )
     parser.add_argument("--batch-size", type=int, help="pairs per update")
-    parser.add_argument(
+    sizing = parser.add_mutually_exclusive_group()
+    sizing.add_argument(
         "--manifest", type=Path, help="prepared grid dataset for epoch sizing"
+    )
+    sizing.add_argument(
+        "--generated-data", type=Path, help="use logical draws for epoch sizing"
     )
     parser.add_argument(
         "--epochs", type=int, help="complete passes over the train split"
     )
     args = parser.parse_args()
-    if (args.manifest is None) != (args.epochs is None):
-        parser.error("supply --manifest and --epochs together")
+    source = args.manifest or args.generated_data
+    if (source is None) != (args.epochs is None):
+        parser.error("supply --epochs with --manifest or --generated-data")
     path = "grid_matching_tiny.json" if args.tiny else "grid_matching_conv5.json"
     cfg = json.loads(Path(__file__).with_name(path).read_text())
     batch = args.batch_size if args.batch_size is not None else (2 if args.tiny else 8)
     if batch < 1:
         parser.error("--batch-size must be positive")
     steps = 25
-    if args.manifest is not None:
-        records = json.loads(args.manifest.read_text())["splits"]["train"]["sequences"]
+    if source is not None:
+        spec = json.loads(source.read_text())
+        records = (spec["examples_per_epoch"] if args.generated_data
+                   else spec["splits"]["train"]["sequences"])
         if records < 1 or args.epochs < 1:
             parser.error("expected positive train record and epoch counts")
         steps = args.epochs * ((records + batch - 1) // batch)

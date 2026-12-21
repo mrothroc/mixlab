@@ -2,6 +2,16 @@ package main
 
 import "testing"
 
+func TestGeneratedGridHelp(t *testing.T) {
+	for mode, groups := range modeFlagGroups {
+		for _, flag := range []string{"generated-data", "generator-launcher"} {
+			if flagGroupContains(groups, flag) != (mode == "arch") {
+				t.Errorf("unexpected %s help for %s", flag, mode)
+			}
+		}
+	}
+}
+
 func TestGridFeaturesHelp(t *testing.T) {
 	for mode, groups := range modeFlagGroups {
 		if flagGroupContains(groups, "grid-features") != (mode == "predict-grid") {

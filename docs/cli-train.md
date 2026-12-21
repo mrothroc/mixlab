@@ -20,7 +20,9 @@ Common flags:
 | Flag | Description |
 |------|-------------|
 | `-config` | Required. JSON architecture config. |
-| `-train` | Required. Glob pattern for training shards. |
+| `-train` | Required. Training shards or dataset manifest. For generated paired training, supplies the fixed validation split. |
+| `-generated-data FILE` | [Generated paired-grid descriptor](generated-grids.md). Local arch only; requires an explicit launcher. |
+| `-generator-launcher FILE` | Execute a trusted local worker for generated training. Required again on resume. |
 | `-safetensors FILE` | Export final weights to safetensors after training. |
 | `-safetensors-load FILE` | Load model weights only for a warm start. Optimizer and schedule state start fresh. |
 | `-resume PATH` | Resume from a complete checkpoint directory, `.resume.json` manifest, model file, or state file. |

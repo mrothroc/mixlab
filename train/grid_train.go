@@ -1,15 +1,19 @@
 package train
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/mrothroc/mixlab/arch"
 	"github.com/mrothroc/mixlab/data"
+	"github.com/mrothroc/mixlab/internal/gridgen"
 )
 
 // The grid driver owns record iteration and pixel metrics; optimizer execution,
@@ -47,14 +51,6 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ds, err := data.OpenGridDataset(manifest, "train")
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = ds.Close() }()
-	if err = checkGridGeometry(cfg, ds.Geometry, true); err != nil {
-		return result, err
-	}
 	m, err := data.LoadDatasetManifest(manifest)
 	if err != nil {
 		return result, err
@@ -69,6 +65,17 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		if err = checkGridGeometry(cfg, val.Geometry, true); err != nil {
 			return result, err
 		}
+	}
+	ds, err := openGridSource(cfg, manifest, opts, val)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = ds.Close() }()
+	ctx := context.Background()
+	if ds.generated != nil {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
 	}
 	if val == nil && (cfg.Training.EarlyStop != nil || cfg.Training.TargetValLoss > 0) {
 		return result, fmt.Errorf("dense_regression early stopping requires a val split")
@@ -104,7 +111,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		return result, err
 	}
 	stopper := newEarlyStopState(cfg.Training.EarlyStop)
-	setup, err := prepareResumeRun(cfg, manifest, opts.Resume, stopper)
+	setup, err := prepareResumeWithSource(cfg, manifest, opts.Resume, stopper, ds.identity())
 	if err != nil {
 		return result, err
 	}
@@ -132,7 +139,13 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	defer func() {
 		// Publish disk-only failure diagnostics before potentially expensive GPU
 		// teardown. The checkpoint itself was saved at a completed boundary.
-		runErr = recovery.failure(runErr)
+		if runErr != nil && ds.generated != nil {
+			// The returned error includes bounded local worker diagnostics. Do
+			// not persist a recipe's stderr in a portable recovery directory.
+			runErr = recovery.reportFailure(runErr, "generated grid run failed; see local training log")
+		} else {
+			runErr = recovery.failure(runErr)
+		}
 		trainer.CloseTrainer()
 	}()
 	if setup.Loaded != nil {
@@ -160,7 +173,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		valEvery = 100
 	}
 	best := math.Inf(1)
-	sampler, err := data.NewGridSampler(ds.Len(), cfg.Training.Seed)
+	sampler, err := data.NewGridSampler(ds.Len(), ds.seed)
 	if err != nil {
 		return result, err
 	}
@@ -173,9 +186,12 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	}
 	var datasetHash string
 	if opts.CheckpointDir != "" {
-		if setup.Loaded != nil {
+		switch {
+		case setup.Loaded != nil:
 			datasetHash = setup.Loaded.Manifest.DatasetHash
-		} else {
+		case ds.generated != nil:
+			datasetHash = ds.identity().Hash()
+		default:
 			datasetHash, err = data.GridDatasetIdentity(manifest)
 			if err != nil {
 				return result, err
@@ -187,14 +203,23 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		return result, err
 	}
 	validationPending := setup.Loaded == nil || setup.Loaded.Manifest.Grid.ValidationPending
+	var bundleTime, validationTime time.Duration
+	if ds.generated != nil && opts.Timing {
+		defer func() {
+			fmt.Printf("  [%s] generated grid timing: checkpoint_writes=%s validation=%s\n", cfg.Name, bundleTime.Round(time.Millisecond), validationTime.Round(time.Millisecond))
+		}()
+	}
 	checkpoint := func(step int, dir string) (string, error) {
+		started := time.Now()
 		schedule, e := resumeScheduleFrom(cfg.Training, sched, steps)
 		if e != nil {
 			return "", e
 		}
 		ctx := resumableCheckpointContext{TrainPattern: manifest, Schedule: schedule, EarlyStop: stopper, DatasetHash: datasetHash, Grid: snapshotGridRun(sampler, shapes, best, result, valEvery, stopped, ds.Geometry.Paired())}
 		ctx.Grid.ValidationPending = validationPending
+		ctx.Grid.Generated = ds.identity()
 		_, path, e := writeResumableCheckpoint(cfg, trainer, shapes, dir, step, ctx)
+		bundleTime += time.Since(started)
 		return path, e
 	}
 	checkpointOnCadence := func(step int) error {
@@ -211,37 +236,9 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		fmt.Printf("  [%s] grid recovery: %s (rolling known-good bundle; cadence=%d steps)\n", cfg.Name, recovery.manifest, gridRecoveryEvery(opts.CheckpointEvery, valEvery))
 	}
 	if preflight && !stopped && setup.StartStep < steps {
-		ids := make([]int, min(batchSize, ds.Len()))
-		epoch := 0
-		for i := range ids {
-			ids[i] = i
-		}
-		if ds.Geometry.Paired() {
-			// Probe the real next batch, without consuming the replay cursor.
-			probe, e := replayGridSampler(cfg, ds, sampler, setup.StartStep)
-			if e != nil {
-				return result, e
-			}
-			ids, epoch, _, e = probe.Next(batchSize)
-			if e != nil {
-				return result, e
-			}
-		}
-		b, e := data.NewGridBatch(ds.Geometry, batchSize)
+		b, epoch, e := ds.probe(ctx, cfg, sampler, setup.StartStep)
 		if e != nil {
 			return result, e
-		}
-		r, e := data.NewGridBatchReader(ds, cfg.Training.GridLoader.EffectiveReadWorkers(batchSize))
-		if e != nil {
-			return result, e
-		}
-		e = r.ReadInto(ids, &b)
-		closeErr := r.Close()
-		if e != nil {
-			return result, e
-		}
-		if closeErr != nil {
-			return result, closeErr
 		}
 		if e = checkGridTrainingBatch(b); e != nil {
 			return result, e
@@ -268,6 +265,7 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		}
 		start := time.Now()
 		metrics, e := evaluate(cfg, trainer, val)
+		validationTime += time.Since(start)
 		if e != nil {
 			return false, annotateGridMemoryError(e, "validation", cfg, memoryPlan)
 		}
@@ -310,13 +308,21 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 	if stopped {
 		loaderSteps = setup.StartStep
 	}
-	var loader *data.GridPrefetch
+	var loader gridStream
 	if setup.StartStep < loaderSteps {
-		loader, err = newTrainingGridPrefetch(cfg, ds, sampler, setup.StartStep, loaderSteps)
+		loader, err = ds.stream(ctx, cfg, sampler, setup.StartStep, loaderSteps)
 		if err != nil {
 			return result, err
 		}
-		defer func() { _ = loader.Close() }()
+		defer func() {
+			if e := loader.Close(); runErr == nil {
+				runErr = e
+			}
+			if p, ok := loader.(*gridgen.Stream); ok {
+				stats := p.Stats()
+				fmt.Printf("  [%s] generated grid loader: peak_reordered=%d max_worker_rss=%.2fMiB\n", cfg.Name, stats.ReorderPeak, float64(stats.MaxWorkerRSS)/(1<<20))
+			}
+		}()
 	}
 	fmt.Printf("  [%s] dense regression: records=%d batch_size=%d grid=%dx%dx%d epochs are complete shuffled passes\n", cfg.Name, ds.Len(), batchSize, ds.Geometry.Channels, ds.Geometry.Height, ds.Geometry.Width)
 	if g := ds.Geometry; g.Paired() {
@@ -346,11 +352,6 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 		if e = checkGridTrainingBatch(b); e != nil {
 			return result, fmt.Errorf("grid step %d: %w", step, e)
 		}
-		// Only this cursor is checkpointed; the producer may be several batches ahead.
-		_, _, _, e = sampler.Next(batchSize)
-		if e != nil {
-			return result, e
-		}
 		tick := time.Now()
 		lr := gridBatchLR(sched, step, epoch)
 		loss, e := stepFn(trainer, objectiveBatch{grid: &b}, batchSize, lr)
@@ -361,6 +362,10 @@ func runGridTrainWithHooks(cfg *ArchConfig, manifest string, opts TrainOptions, 
 			return result, fmt.Errorf("grid step %d: non-finite loss", step)
 		}
 		computeTime := time.Since(tick)
+		// Only completed attempts advance replay, including skipped updates.
+		if _, _, _, e = sampler.Next(batchSize); e != nil {
+			return result, e
+		}
 		if step == 0 {
 			result.FirstLoss = float64(loss)
 		}

@@ -323,15 +323,7 @@ func (s *GridShard) readRecord(index int, x, z, y, mask, weights, vectors []floa
 		if err := decode(weights, 1, "loss weight"); err != nil {
 			return err
 		}
-		for j, target := range y {
-			if target != 0 && target != 1 {
-				return fmt.Errorf("grid target %d must be binary", j)
-			}
-			if weights[j] < 0 {
-				return fmt.Errorf("negative grid loss weight at %d", j)
-			}
-		}
-		return nil
+		return ValidateGridMaps(y, weights)
 	}
 	if g.TargetChannels > 0 {
 		p := g.Height * g.Width

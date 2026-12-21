@@ -96,6 +96,10 @@ func (r *gridRecovery) failure(err error) error {
 	if err == nil || !isMLXOutOfMemoryError(err) {
 		return err
 	}
+	return r.reportFailure(err, err.Error())
+}
+
+func (r *gridRecovery) reportFailure(err error, diagnostic string) error {
 	if r == nil || r.manifest == "" {
 		return fmt.Errorf("%w; no recovery bundle available (configure -checkpoint-dir); failed GPU state was not checkpointed", err)
 	}
@@ -105,7 +109,7 @@ func (r *gridRecovery) failure(err error) error {
 		Error    string `json:"error"`
 		Manifest string `json:"resume_manifest"`
 		Step     int    `json:"completed_steps"`
-	}{err.Error(), r.manifest, r.step}
+	}{diagnostic, r.manifest, r.step}
 	if e := atomicWriteJSON(filepath.Join(r.dir, "failure.json"), report); e != nil {
 		fmt.Fprintf(os.Stderr, "warning: write grid recovery failure report: %v\n", e)
 	}

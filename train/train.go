@@ -13,6 +13,9 @@ import (
 
 // runTrain executes one configured training run end to end.
 func runTrain(cfg *ArchConfig, trainPattern string, opts TrainOptions) (TrainResult, error) {
+	if opts.generated() && !cfg.GridEnabled() {
+		return TrainResult{}, fmt.Errorf("generated training requires a paired grid model")
+	}
 	if cfg.GridEnabled() {
 		return runGridTrain(cfg, trainPattern, opts)
 	}

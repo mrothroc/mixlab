@@ -10,6 +10,22 @@ const GridShardPairFormat = "mixlab_grid_shard_v4"
 
 func (g GridGeometry) Paired() bool { return g.PairedChannels != 0 }
 
+// ValidateGridMaps applies the paired-grid contract after finite FP32 decoding.
+func ValidateGridMaps(targets, weights []float32) error {
+	if len(targets) != len(weights) {
+		return fmt.Errorf("grid response and weight sizes differ")
+	}
+	for j, target := range targets {
+		if target != 0 && target != 1 {
+			return fmt.Errorf("grid target %d must be binary", j)
+		}
+		if weights[j] < 0 {
+			return fmt.Errorf("negative grid loss weight at %d", j)
+		}
+	}
+	return nil
+}
+
 // ResponseSize returns the stored spatial extent, not an inference shape.
 // Input-only paired records have no response payload.
 func (g GridGeometry) ResponseSize() (int, int) {
