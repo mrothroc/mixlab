@@ -33,6 +33,12 @@ updates:
     versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
+    # tokenizers 1.0.0 is a rewrite of the bindings with no trainers module, so
+    # prepare.py cannot train its BPE vocabulary with it (PR #40). Revisit when
+    # a 1.x release ships trainers again.
+    ignore:
+      - dependency-name: tokenizers
+        update-types: ["version-update:semver-major"]
     groups:
       python:
         patterns: ["*"]
