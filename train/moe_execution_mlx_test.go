@@ -208,6 +208,8 @@ func TestMoEExecutionTiming(t *testing.T) {
 		t.Fatalf("bad benchmark %q", spec)
 	}
 	cfg := moeExecutionConfig(t, n, e, k, seed, false)
+	// Match the process policy above; CUDA otherwise defaults to TF32.
+	cfg.Training.AllowTF32 = &strict
 	tr := moeExecutionTrainer(t, cfg, mode == "replay", nil)
 	rng := rand.New(rand.NewSource(int64(seed)))
 	var samples []int64
