@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"github.com/mrothroc/mixlab/arch"
 )
 
 // SetCUDAGraphLimits configures MLX's CUDA graph batch size.
@@ -116,8 +118,8 @@ func (p *Program) AddOp(opType int, inputs, outputs []string, floatParams []floa
 	if p == nil || p.handle == 0 {
 		return fmt.Errorf("invalid GPU program handle; create the program with gpu.NewProgram before declaring ops")
 	}
-	if len(inputs) > 256 || len(outputs) > 8 || len(floatParams) > 4 || len(intParams) > 8 {
-		return fmt.Errorf("IR op params exceed bridge limits; keep inputs<=256 outputs<=8 float_params<=4 int_params<=8")
+	if len(inputs) > arch.MaxIRInputs || len(outputs) > 8 || len(floatParams) > 4 || len(intParams) > 8 {
+		return fmt.Errorf("IR op params exceed bridge limits; keep inputs<=%d outputs<=8 float_params<=4 int_params<=8", arch.MaxIRInputs)
 	}
 	if err := mlxAddOp(p.handle, opType, inputs, outputs, floatParams, intParams); err != nil {
 		return err

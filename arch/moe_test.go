@@ -1,9 +1,30 @@
 package arch
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestMoEInputLimit(t *testing.T) {
+	for expert, limit := range map[string]int{"swiglu": 84, "geglu": 84, "mlp": 127} {
+		for _, count := range []int{limit, limit + 1} {
+			cfg, err := ParseArchConfig([]byte(fmt.Sprintf(`{"name":"limit","model_dim":16,"vocab_size":32,"seq_len":4,"training":{"batch_tokens":4},"blocks":[{"type":"moe","num_experts":%d,"expert_block":{"type":%q}}]}`, count, expert)), "limit")
+			if count > limit {
+				if err == nil || !strings.Contains(err.Error(), "num_experts") || !strings.Contains(err.Error(), "input limit") {
+					t.Fatalf("%s/%d: expected input limit, got %v", expert, count, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = BuildIRProgramFromConfig(cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
 
 func TestParseArchConfig_MoEDefaultsAndValidation(t *testing.T) {
 	valid := `{

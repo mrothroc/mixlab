@@ -39,6 +39,7 @@ func runCount(configPath string) error {
 		return fmt.Errorf("compute active parameter count: %w", err)
 	} else if hasMoE {
 		fmt.Printf("Active parameters per token: %d\n", activeParams)
+		fmt.Println("MoE counts and FLOPs reflect logical top-k routing; dense execution computes every expert.")
 	}
 	if stateScalars, hasTTTMLP, err := arch.TTTMLPRecurrentStateCountFromConfig(cfg); err != nil {
 		return fmt.Errorf("compute TTT-MLP recurrent state count: %w", err)

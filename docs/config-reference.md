@@ -583,7 +583,9 @@ Sparse feed-forward block with one RMSNorm, a bias-free linear router, top-k tok
 Required fields:
 
 - `type: "moe"`
-- `num_experts`
+- `num_experts` - positive, at most 84 for gated experts or 127 for MLP experts.
+  The [native input limit](../arch/ir.go) includes the activation and router
+  plus three matrices per gated expert or two per MLP expert.
 
 Optional fields:
 
@@ -600,6 +602,9 @@ Weight layout:
 - optional `moe_scale`: `[D]` when `block_scales` is enabled
 
 Routing uses softmax over all router logits, selects the top-k experts per token, renormalizes selected probabilities to sum to `1`, combines selected expert outputs by those probabilities, and drops no tokens. The emitted training `loss` adds the weighted MoE auxiliary loss; `eval_loss` and `per_token_nll` remain task-loss values. `mode count` reports total parameters and active parameters per token for MoE configs, and FLOP estimates count router cost plus top-k active experts.
+
+These are logical counts. See [MoE execution](performance.md#moe-execution)
+for when native execution skips unselected experts and how to check the path.
 
 Examples:
 

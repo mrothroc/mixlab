@@ -12,6 +12,39 @@ seconds.
 Use `mixlab -mode count -config model.json` before longer runs to estimate
 parameters, FLOPs, model size, and IR op counts.
 
+## MoE execution
+
+The [MoE router](config-reference.md#moe) always selects exactly `top_k`
+experts per token. Native MLX can run those assignments in expert order and
+then restore token order before combining the results. This saves expert
+computation, not checkpoint storage: all weights and optimizer states remain
+resident. The dense fallback computes every expert and combines only the
+selected outputs. Both paths use the same model, weights and router.
+
+Automatic sparse dispatch requires strict
+float32 (`training.allow_tf32: false` or `MLX_ENABLE_TF32=0`), SwiGLU,
+`model_dim: 128`, FFN width 256, 16 experts and top-2 routing.
+Only these row counts are enabled automatically:
+
+| Device | Training | Evaluation and replay |
+| --- | ---: | ---: |
+| Apple M1 Max | 128 | 128 or 512 |
+| NVIDIA GeForce RTX 4090 | 512 | 128 or 512 |
+
+Rows are the actual batch size times sequence length, including replay
+padding. Other devices, shapes and reduced-precision execution stay dense.
+
+Set `MIXLAB_TRACE_MOE=1` before launch to see the first shape and reason
+for each path, once each for training and evaluation per process.
+`unqualified` means that device and workload have no automatic speedup
+policy; `precision` means the strict float32 requirement was not met. To compare
+against the reference, rerun in a fresh process with `MIXLAB_MOE_PATH=dense`
+instead of the default `auto`. For small strict-FP32 diagnostic comparisons,
+`sorted` requests the indexed path within the [probe bounds](../gpu/moe.cpp).
+Forced runs are not a speed guarantee. Compare warmed steps at the same
+precision and batch size; compilation and expert stacking can outweigh
+the savings on small workloads.
+
 ## MLX graph tuning
 
 MLX can default to small graph batches on some GPUs. mixlab auto-tunes this

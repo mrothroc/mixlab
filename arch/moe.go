@@ -52,6 +52,11 @@ func moeRouter(spec BlockSpec) string {
 
 func moeExpertTypeAndActivation(spec BlockSpec) (int, int, float32, error) {
 	expert := effectiveMoEExpertBlock(spec)
+	// IRop.inputs (gpu/ir.h) holds the activation, router and all expert
+	// matrices. Check before multiplying or allocating weight metadata.
+	if limit := (MaxIRInputs - 2) / moeExpertWeightCount(expert); spec.NumExperts > limit {
+		return 0, 0, 0, fmt.Errorf("moe num_experts=%d exceeds native input limit of %d experts for %s", spec.NumExperts, limit, expert.Type)
+	}
 	switch blockTypeKey(expert) {
 	case "swiglu":
 		return moeExpertSwiGLU, moeActivationSiLU, 0, nil
@@ -79,29 +84,21 @@ func moeExpertTypeAndActivation(spec BlockSpec) (int, int, float32, error) {
 	}
 }
 
-func moeExpertWeightCount(spec BlockSpec) (int, error) {
-	expertType, _, _, err := moeExpertTypeAndActivation(spec)
-	if err != nil {
-		return 0, err
+func moeExpertWeightCount(expert BlockSpec) int {
+	if blockTypeKey(expert) == "mlp" {
+		return 2
 	}
-	switch expertType {
-	case moeExpertSwiGLU, moeExpertGEGLU:
-		return 3, nil
-	case moeExpertMLP:
-		return 2, nil
-	default:
-		return 0, fmt.Errorf("unsupported moe expert type %d", expertType)
-	}
+	return 3
 }
 
 func moeWeightCount(spec BlockSpec, blockScales, _ bool) (int, error) {
 	if spec.NumExperts <= 0 {
 		return 0, fmt.Errorf("moe requires num_experts > 0")
 	}
-	perExpert, err := moeExpertWeightCount(spec)
-	if err != nil {
+	if _, _, _, err := moeExpertTypeAndActivation(spec); err != nil {
 		return 0, err
 	}
+	perExpert := moeExpertWeightCount(effectiveMoEExpertBlock(spec))
 	total := 2 + spec.NumExperts*perExpert // norm + router + expert weights
 	if blockScales {
 		total++
@@ -180,10 +177,7 @@ func emitMoEDeltaIR(prog *Program, spec BlockSpec, xNorm string, wi, D, T, B, id
 	ffn := ffnDim(D, mlpMult)
 	inputs := []string{xNorm, weightName(wi)}
 	wi++
-	perExpert, err := moeExpertWeightCount(spec)
-	if err != nil {
-		return "", wi, err
-	}
+	perExpert := moeExpertWeightCount(effectiveMoEExpertBlock(spec))
 	for i := 0; i < experts; i++ {
 		for j := 0; j < perExpert; j++ {
 			inputs = append(inputs, weightName(wi))
