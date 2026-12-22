@@ -577,6 +577,9 @@ func validateBlockSpec(b BlockSpec, source, groupName string, idx int) error {
 		default:
 			return fmt.Errorf("config %q %s[%d] type=moe expert_block.type must be swiglu, geglu, or mlp (got %q)", source, groupName, idx, expert.Type)
 		}
+		if _, _, _, err := moeExpertTypeAndActivation(b); err != nil {
+			return fmt.Errorf("config %q %s[%d]: %w", source, groupName, idx, err)
+		}
 	}
 	return nil
 }

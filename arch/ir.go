@@ -5,6 +5,9 @@ package arch
 
 import "fmt"
 
+// MaxIRInputs mirrors the capacity of IRop.inputs in gpu/ir.h.
+const MaxIRInputs = 256
+
 // Op codes for IR operations. These MUST match the C++ enum in h.
 const (
 	OpEmbed                = 1  // OP_EMBED
